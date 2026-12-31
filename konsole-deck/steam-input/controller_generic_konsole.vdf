@@ -1,0 +1,1275 @@
+"controller_mappings"
+{
+	"version"		"3"
+	"revision"		"1"
+	"title"		"Konsole Pad"
+	"description"		"Pilot do herdr w Konsole dla zwykłych padów: R2+D-pad okna i projekty, L1/R1 grupy w menu, D-pad strzałki, lewa gałka przewijanie i słowa, prawa rozmiar czcionki (konsole-deck/steam-input/gen_generic.py)"
+	"controller_type"		"controller_generic"
+	"actions"
+	{
+		"Default"
+		{
+			"title"		"Konsole"
+			"legacy_set"		"1"
+		}
+	}
+	"action_layers"
+	{
+	}
+	"group"
+	{
+		"id"		"0"
+		"mode"		"four_buttons"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press RETURN, Enter"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press SPACE, L1+A spacja"
+						}
+						"settings"
+						{
+							"chord_button"		"1"
+						}
+					}
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press ESCAPE, Anuluj"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Menu herdr"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press D"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_SHIFT, L1+B ?"
+							"binding"		"key_press FORWARD_SLASH"
+						}
+						"settings"
+						{
+							"chord_button"		"1"
+						}
+					}
+				}
+			}
+			"button_x"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press BACKSPACE, Backspace"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, L1+X kasuj linię"
+							"binding"		"key_press U"
+						}
+						"settings"
+						{
+							"chord_button"		"1"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, R1+X kasuj słowo"
+							"binding"		"key_press BACKSPACE"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, R2+X kasuj słowo"
+							"binding"		"key_press BACKSPACE"
+						}
+						"settings"
+						{
+							"chord_button"		"6"
+						}
+					}
+				}
+			}
+			"button_y"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F9, Pierwszy prompt"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_SHIFT, L1+Y !"
+							"binding"		"key_press 1"
+						}
+						"settings"
+						{
+							"chord_button"		"1"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+Y rezerwa"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press Y"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press UP_ARROW"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F12, Nowy projekt"
+						}
+						"settings"
+						{
+							"chord_button"		"10"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+↑ wklej"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press V"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press DOWN_ARROW"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F2, Nowy panel"
+						}
+						"settings"
+						{
+							"chord_button"		"10"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F3, Zamknij panel"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+↓ narzędzia"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press A"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ARROW"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F5, Otwórz projekt"
+						}
+						"settings"
+						{
+							"chord_button"		"10"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F4, Zamknij projekt"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+← słowo w lewo"
+							"binding"		"key_press LEFT_ARROW"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press RIGHT_ARROW"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F7, Nowe okno"
+						}
+						"settings"
+						{
+							"chord_button"		"10"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F6, Zamknij okno"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+→ słowo w prawo"
+							"binding"		"key_press RIGHT_ARROW"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+		}
+	}
+	"group"
+	{
+		"id"		"2"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Poprzedni projekt"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press V"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Następny projekt"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press W"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Karta ←"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press E"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Karta →"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press R"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+		}
+	}
+	"group"
+	{
+		"id"		"3"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło lewe ↑"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F3"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F7"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło praca ↑"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F1"
+						}
+						"settings"
+						{
+							"chord_button"		"13"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło sesja ↑"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F5"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło lewe →"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F4"
+						}
+						"settings"
+						{
+							"delay_start"		"40"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F8"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło praca →"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F2"
+						}
+						"settings"
+						{
+							"chord_button"		"13"
+							"delay_start"		"40"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło sesja →"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F6"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+							"delay_start"		"40"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło lewe ↓"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F5"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F11"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło praca ↓"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F3"
+						}
+						"settings"
+						{
+							"chord_button"		"13"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło sesja ↓"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F7"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło lewe ←"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F6"
+						}
+						"settings"
+						{
+							"delay_start"		"40"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F12"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło praca ←"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F4"
+						}
+						"settings"
+						{
+							"chord_button"		"13"
+							"delay_start"		"40"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_ALT, Koło sesja ←"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F8"
+						}
+						"settings"
+						{
+							"chord_button"		"12"
+							"delay_start"		"40"
+						}
+					}
+				}
+			}
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Na sam dół"
+							"binding"		"key_press END"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Narzędzia"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F9"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, L1+L3 rezerwa"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press N"
+						}
+						"settings"
+						{
+							"chord_button"		"1"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, R1+L3 rezerwa"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press U"
+						}
+						"settings"
+						{
+							"chord_button"		"2"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"chord_button"		"20"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+			"layout"		"1"
+		}
+	}
+	"group"
+	{
+		"id"		"4"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Słowo ←"
+							"binding"		"key_press LEFT_ARROW"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Słowo →"
+							"binding"		"key_press RIGHT_ARROW"
+						}
+					}
+				}
+			}
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mouse_wheel SCROLL_UP"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"50"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mouse_wheel SCROLL_DOWN"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"50"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Na sam dół"
+							"binding"		"key_press END"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+		}
+	}
+	"group"
+	{
+		"id"		"5"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło prawe ↑"
+							"binding"		"key_press F1"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press F5"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło prawe →"
+							"binding"		"key_press F2"
+						}
+						"settings"
+						{
+							"delay_start"		"40"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press F6"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło prawe ↓"
+							"binding"		"key_press F3"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press F7"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Koło prawe ←"
+							"binding"		"key_press F4"
+						}
+						"settings"
+						{
+							"delay_start"		"40"
+						}
+					}
+					"Release"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL"
+							"binding"		"key_press F8"
+						}
+					}
+				}
+			}
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press F10, Zadania z backlogu"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Skok do ostatniej odpowiedzi"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press J"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"chord_button"		"9"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+			"layout"		"1"
+		}
+	}
+	"group"
+	{
+		"id"		"6"
+		"mode"		"dpad"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Większa czcionka"
+							"binding"		"key_press EQUALS"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"250"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Mniejsza czcionka"
+							"binding"		"key_press DASH"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"250"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Sidebar węższy"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F1"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"250"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Sidebar szerszy"
+							"binding"		"key_press LEFT_SHIFT"
+							"binding"		"key_press F2"
+						}
+						"settings"
+						{
+							"hold_repeats"		"1"
+							"repeat_rate"		"250"
+							"interruptable"		"0"
+						}
+					}
+				}
+			}
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_SHIFT, L1+R3 tryb Claude Code"
+							"binding"		"key_press TAB"
+						}
+					}
+				}
+			}
+		}
+		"settings"
+		{
+			"requires_click"		"0"
+		}
+	}
+	"group"
+	{
+		"id"		"7"
+		"mode"		"trigger"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"edge"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mode_shift dpad 2"
+						}
+					}
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mode_shift joystick 4"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"8"
+		"mode"		"switches"
+		"name"		""
+		"description"		""
+		"inputs"
+		{
+			"left_bumper"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Grupa ←"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press F"
+						}
+					}
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"mode_shift right_joystick 6"
+						}
+					}
+				}
+			}
+			"right_bumper"
+			{
+				"activators"
+				{
+					"Start_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Grupa →"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press O"
+						}
+					}
+				}
+			}
+			"button_menu"
+			{
+				"activators"
+				{
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_SHIFT, Tryb Claude Code"
+							"binding"		"key_press TAB"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+				}
+			}
+			"button_escape"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"controller_action SHOW_KEYBOARD, ⌨️"
+						}
+					}
+					"Chord"
+					{
+						"bindings"
+						{
+							"binding"		"key_press INSERT, nic"
+						}
+						"settings"
+						{
+							"chord_button"		"15"
+						}
+					}
+					"Long_Press"
+					{
+						"bindings"
+						{
+							"binding"		"key_press LEFT_CONTROL, Zoom pane"
+							"binding"		"key_press LEFT_ALT"
+							"binding"		"key_press Z"
+						}
+						"settings"
+						{
+							"long_press_time"		"300"
+						}
+					}
+				}
+			}
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"Default"
+		"group_source_bindings"
+		{
+			"0"		"button_diamond active"
+			"1"		"dpad active"
+			"2"		"dpad active modeshift"
+			"3"		"joystick active"
+			"4"		"joystick active modeshift"
+			"5"		"right_joystick active"
+			"6"		"right_joystick active modeshift"
+			"7"		"right_trigger active"
+			"8"		"switch active"
+		}
+	}
+	"settings"
+	{
+		"left_trackpad_mode"		"0"
+		"right_trackpad_mode"		"0"
+	}
+}

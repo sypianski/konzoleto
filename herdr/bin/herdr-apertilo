@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Pozycja „Otwórz na Decku” z menu kontekstowego herdr (herdr-menu): najnowsze PDF/EPUB/DjVu
+# z katalogu pane'a w siatce herdr-tabmenu, wybrany plik idzie do apertilo (KOReader na Decku,
+# osobny komponent koreader-deck). Użycie: herdr-apertilo [KATALOG [PANE]]
+# Na górze pliki wspomniane w rozmowie w panelu (herdr-rozmowa; od najnowszego, tylko istniejące), niżej najnowsze z katalogu.
+set -u
+
+DIR=${1:-$PWD}
+BIN="$HOME/.local/bin"
+MAX=40
+. "$(dirname "$(readlink -f "$0")")/../../wspolne/jezyk.sh" 2>/dev/null || jezyk_wybierz() { :; }
+# Interface texts: APE_T_* in Polish, APE_E_* in English; jezyk_wybierz copies the English ones when the language is en.
+APE_T_NONE="Brak PDF/EPUB/DjVu w %s"
+APE_E_NONE="No PDF/EPUB/DjVu in %s"
+APE_T_TITLE="Otwórz na Decku (KOReader)"
+APE_E_TITLE="Open on the Deck (KOReader)"
+APE_T_VERB="otwórz"
+APE_E_VERB="open"
+jezyk_wybierz APE
+
+PANE=${2:-${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}}
+
+ITEMS=$(mktemp); TEXT=$(mktemp); trap 'rm -f "$ITEMS" "$TEXT"' EXIT
+# pliki z rozmowy (np. PDF wygenerowany poza katalogiem panelu); świeżo zapisane pierwsze
+[ -n "$PANE" ] && "$BIN/herdr-rozmowa" "$PANE" >"$TEXT" 2>/dev/null
+python3 -I - "$TEXT" "$DIR" >"$ITEMS" <<'PY'   # najpierw lista z rozmowy
+import os, re, sys
+PATH = re.compile(r"(?:~|\.{0,2})?/?[^\s\"'`<>()|│┃║*\[\]]+\.(?:pdf|epub|djvu)\b", re.I)
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+seen = set()
+for raw in reversed([m.group(0) for m in PATH.finditer(text)]):
+    p = os.path.abspath(os.path.join(sys.argv[2], os.path.expanduser(raw.rstrip(".,;:"))))
+    if p in seen or not os.path.isfile(p) or "\t" in p:
+        continue
+    seen.add(p)
+    print("rozmowa\t%s\t%s\t%s" % (p.replace(os.path.expanduser("~"), "~", 1) if p.startswith(os.path.expanduser("~") + "/") else p, p, p))
+    if len(seen) >= 15:
+        break
+PY
+# grupa „katalog” (pliki z katalogu panelu); wybierak ignoruje nazwę grupy, a herdr-narzedzia ucina tę grupę do kilku najnowszych
+find "$DIR" -maxdepth 4 \( -name .git -o -name node_modules -o -name .venv -o -name '*.sdr' \) -prune -o \
+     -type f \( -iname '*.pdf' -o -iname '*.epub' -o -iname '*.djvu' \) -printf '%T@\t%P\n' 2>/dev/null |
+  sort -rn | head -n "$MAX" |
+  while IFS=$'\t' read -r _ rel; do
+    case "$rel" in *$'\t'*) continue ;; esac
+    printf 'katalog\t%s\t%s\t%s\n' "$rel" "$DIR/$rel" "$DIR/$rel"
+  done >>"$ITEMS"
+awk -F'\t' '!seen[$3]++' "$ITEMS" >"$TEXT" && cp "$TEXT" "$ITEMS"   # ten sam plik z rozmowy i ze skanu: raz
+
+if [ "${HERDR_LISTA:-}" = 1 ]; then cat "$ITEMS"; exit 0; fi   # tylko lista dla herdr-narzedzia: grupa „rozmowa” (pliki z odpowiedzi), potem „katalog”
+if [ "${HERDR_CZY:-}" = 1 ]; then [ -s "$ITEMS" ]; exit $?; fi   # tylko sprawdzenie (menu B: czy pokazać pozycję), kod wyjścia = są dane
+if [ ! -s "$ITEMS" ]; then
+  printf "$APE_T_NONE\n" "${DIR/#$HOME/\~}"; sleep 2; exit 0
+fi
+
+# lista z zaznaczaniem (X): kilka plików naraz; sam Enter = plik pod kursorem. KOReader pokazuje jeden plik: pierwszy zaznaczony
+# zostaje na ekranie, reszta czeka w historii KOReadera (~/Documents/vps na Decku).
+mapfile -t files < <("${HERDR_WYBIERAK:-$BIN/herdr-wybierak}" "$ITEMS" "$APE_T_TITLE" "$APE_T_VERB") || exit 0
+[ "${#files[@]}" -eq 0 ] && exit 0
+
+"$BIN/herdr-wyslij" plik "${files[@]}"   # w tle: popup zamyka się od razu, odwrotną kolejność robi herdr-wyslij

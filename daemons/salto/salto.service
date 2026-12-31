@@ -1,0 +1,12 @@
+[Unit]
+Description=salto — app switcher in Game Mode (L4 / R4)
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/bin/salto.py
+# Always restarted, but slowly: the daemon comes back by itself after something stopped it (a process blocker, a crash),
+# without spinning when it cannot start at all.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

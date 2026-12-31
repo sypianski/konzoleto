@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Napis dyktowania na pasku kart herdr (ui.tab_bar_right, co 1 s): „● nagrywam” / „◌ rozpoznaję”, pusto w spoczynku.
+# Stan zapisuje diktilo-deck na Decku przez ssh (Tint w diktilo.py). Starszy niż 10 min = nieaktualny (np. Deck zgasł w trakcie).
+f=$HOME/.cache/diktilo/stan
+[ -s "$f" ] && [ $(( $(date +%s) - $(stat -c %Y "$f") )) -lt 600 ] && cat "$f"
+exit 0

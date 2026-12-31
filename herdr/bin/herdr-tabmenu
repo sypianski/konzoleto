@@ -1,0 +1,921 @@
+#!/usr/bin/env python3
+"""Menu-siatka pod pada: grupy to kolumny widoczne naraz, ←/→ zmienia kolumnę, ↑/↓ wiersz.
+
+Użycie: herdr-tabmenu PLIK [PROMPT] [NAZWA]   wypisuje akcję wybranej pozycji (nic przy Esc)
+NAZWA menu trafia do dziennika użycia ~/.local/share/herdr-menu/usage.tsv (raport: herdr-menu-stats).
+PLIK (TSV, # = komentarz): grupa<TAB>etykieta[<TAB>akcja]   (bez akcji akcją jest etykieta)
+Kolejność kolumn = kolejność pierwszego wystąpienia grupy; kursor startuje w lewym górnym rogu,
+więc najczęstsze rzeczy daj na początek pierwszej grupy. Koszt dojścia do pozycji = kolumna + wiersz.
+Pierwszą kolumną jest „często": do FREQ_N pozycji tego menu wg frecency z dziennika użycia (pozycje wybrane
+co najmniej FREQ_MIN razy, te same przedziały wieku co fish `menu_frecency` i herdr-projekty). Pozycje
+zostają też w swoich grupach, więc nic nie zmienia miejsca. Kolumna pojawia się dopiero, gdy ma 3 pozycje,
+i nie dubluje kolumny „ostatnie" wybieraka projektów.
+Linia `#! bez-często` w pliku wyłącza kolumnę „często" (stały układ wg użycia, bez dodatkowej kolumny z lewej).
+Wiersz z samym `-` w polu etykiety (grupa<TAB>-) to przerwa między podgrupami w kolumnie: pusta linia, którą
+kursor przeskakuje (nie liczy się do pozycji ani kosztu w dzienniku).
+Wiersz `grupa<TAB>~` to miejsce na najczęstsze: gdy menu go ma, nie dostaje osobnej kolumny „często", tylko ta
+kolumna łączy pozycje stałe (wypisane w pliku) z do DYN_N najczęstszymi pozycjami z pozostałych kolumn, których
+jeszcze w niej nie ma. Bez historii znacznik znika razem z sąsiednią przerwą.
+
+Zakładki (TASK-13): plik z linią `#! zakładki` ma wiersze zakładka<TAB>grupa<TAB>etykieta[<TAB>akcja]; każda zakładka to
+osobna siatka (jak plik bez zakładek), a u góry jest pasek zakładek. Trzy poziomy: L1/R1 = zakładka, ←/→ = kolumna,
+↑/↓ = wiersz. Dyrektywy pliku: `#! szybkie N` dokłada pierwszą zakładkę „szybkie": do N najczęstszych pozycji ze WSZYSTKICH
+zakładek (frecency z dziennika), ułożonych w kolumny wg zakładki źródłowej; `#! dziennik a b c` dolicza do frecency wpisy
+dawnych menu (nazwy z kolumny `menu` dziennika), a prefiks `herdr:` akcji jest przy porównaniu pomijany. Trzeci argument
+(NAZWA) to wtedy zakładka startowa. Wybór z „szybkie" trafia do dziennika pod nazwą zakładki źródłowej, z grupą „szybkie".
+„szybkie" pomija pozycje ukrytych zakładek (koło) i pierwszy prompt (Y).
+NAZWA (3. argument) może być też nazwą grupy: menu startuje wtedy w jej zakładce na tej kolumnie (herdr-menu komendy).
+Dyrektywa `#! jedna-siatka` zlewa wszystkie widoczne zakładki w jedną siatkę (grupy = kolumny, bez paska zakładek i bez
+drugiego poziomu): ←/→ i L1/R1 chodzą po kolumnach, NAZWA startowa to nazwa kolumny.
+Dyrektywa `#! dziennik-kategoria` (herdr-menu-siatka): wiersze mają 4. pole = kategoria, a dziennik zapisuje menu i grupę jako kategorię
+pozycji (kolumny to tam kafle bez nazw). `HERDR_TABMENU_AT=@kat:NAZWA` ustawia kursor na pierwszej pozycji pod nagłówkiem kategorii.
+Dyrektywa `#! płasko` układa „szybkie" w jednej kolumnie. Zakładka z jedną grupą nie ma nagłówka kolumny, a ←/→ zmieniają
+wtedy zakładki jak L1/R1: jeden poziom poziomy (zakładki) i pionowy (↑/↓, przerwy `-` dzielą podgrupy) zamiast siatki.
+Klawisze (bez zakładek): ←/→ albo L1/R1 = sąsiednia kolumna (zawija, wiersz zostaje; w krótszej kolumnie staje na
+ostatnim, a po powrocie do dłuższej wraca na wybrany), ↑/↓ = wiersz (zawija), Home/End = pierwszy/ostatni
+wiersz, Enter = wybór, Esc = wyjście.
+Ten sam przycisk pada, który otwiera menu (ctrl+alt+d/a/t), zamyka je ponownie (przytrzymanie L3 = ctrl+shift+f9, od 2026-11-04; stuknięcie B to zwykły Esc; wcześniej ctrl+alt+l, dziś pełne dociśnięcie R2, też zamyka).
+L1/R1 na padzie to ctrl+alt+f / ctrl+alt+o (konsole-deck/steam-input/gen_deck.py): klawisze, których herdr nie wiąże
+z żadną akcją (ctrl+alt+u odpada: to skrót ZModem w Konsole), więc poza menu nic nie zmieniają (okna i projekty to R2 + D-pad = ctrl+alt+e/r i v/w);
+popup dostaje cały input terminala, więc docierają tu jak ←/→ (ctrl+alt+e/r/v/w też). Z zakładkami L1/R1 (i Tab / Shift+Tab
+z klawiatury) przełączają zakładki, a ←/→ zostają kolumnami.
+
+Szukanie (opt-in: HERDR_TABMENU_SEARCH=1, ustawia je herdr-projekty): wpisany tekst przełącza siatkę na jedną
+listę wyników ze WSZYSTKICH kolumn (każde słowo zapytania musi pasować do nazwy lub grupy: podciąg albo znaki po
+kolei, jak fuzzy fzf), a grupa wiersza stoi w nawiasie. Backspace kasuje znak, ctrl+u całe zapytanie, Esc czyści
+zapytanie (drugi Esc wychodzi). W tym trybie litery h j k l q są tekstem, nie nawigacją; ←/→ L1/R1 i ↑/↓ działają dalej.
+
+W menu bez trybu szukania `/` włącza go w locie (jak w vimie; od 22 XI 2026), więc fuzzy jest w każdym menu z jedną siatką;
+siatka menu pod B dokłada ukrytą grupę ze wszystkimi pozycjami, więc `/` znajduje też to, co jest pod „więcej ▸". Klawisz `m`
+ustawia kursor na wierszu „więcej ▸" bieżącej kategorii (kafla), Enter go otwiera (bez kafla albo bez „więcej" nic nie robi);
+w trybie szukania (litery są tekstem) ten sam skrót to Tab.
+
+Rysuje na /dev/tty (stdout zostaje na akcję, bo wołający łapie go w $(...)). Gdy kolumny nie mieszczą
+się w terminalu, najpierw zwężamy najszersze (pełna etykieta wybranej pozycji jest w stopce), a gdy
+to za mało, przewijamy poziomo. Wąska czcionka na Decku = ~100 znaków, stąd te zabiegi.
+"""
+import os
+import re
+import select
+import signal
+import sys
+import termios
+import time
+import unicodedata
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402  (herdr/lib: język popupów, nazwy kategorii)
+
+TXT = konzoleto_sciezki.Teksty({     # teksty interfejsu (po polsku, in English); nazwy kategorii: konzoleto_sciezki.kategoria
+    "brak_wynikow": ("(brak wyników)", "(no results)"),
+    "brak_pliku": ("Brak pliku: %s", "No such file: %s"),
+    "pusta_lista": ("Pusta lista: %s", "Empty list: %s"),
+    "szukaj": ("szukaj › ", "search › "),
+    "h_szukanie": ("↑↓ wiersz · Enter otwórz · Esc czyści · ctrl+u kasuje    %s %s",
+                   "↑↓ row · Enter open · Esc clears · ctrl+u deletes    %s %s"),
+    "h_pisz_skok": ("pisz = szukaj · ←→ kolumna · L1 R1 kategoria · Tab więcej · ↑↓ · Enter · Esc    %s %s",
+                    "type = search · ←→ column · L1 R1 category · Tab more · ↑↓ · Enter · Esc    %s %s"),
+    "h_pisz": ("pisz = szukaj · ←→ / L1 R1 kolumna · ↑↓ wiersz · Enter · Esc    %s %s",
+               "type = search · ←→ / L1 R1 column · ↑↓ row · Enter · Esc    %s %s"),
+    "h_zakladka": ("L1 R1 ←→ zakładka · ↑↓ wiersz · Enter · Esc    %s %s", "L1 R1 ←→ tab · ↑↓ row · Enter · Esc    %s %s"),
+    "h_zakladki": ("L1 R1 zakładka · ←→ kolumna · ↑↓ wiersz · Enter · Esc    %s %s",
+                   "L1 R1 tab · ←→ column · ↑↓ row · Enter · Esc    %s %s"),
+    "h_kat_waski": ("L1 R1 kat. · m więcej · / szuk.  %s %s", "L1 R1 cat. · m more · / search  %s %s"),
+    "h_kat": ("L1 R1 kategoria · m więcej · / szukaj · Enter · Esc    %s %s",
+              "L1 R1 category · m more · / search · Enter · Esc    %s %s"),
+    "h_kol_waski": ("←→ %d/%d · L1R1 kat. · m więcej · / szuk.  %s %s", "←→ %d/%d · L1R1 cat. · m more · / search  %s %s"),
+    "h_kol_skok": ("←→ kolumna %d/%d · L1 R1 kategoria · m więcej · / szukaj · Enter · Esc    %s %s",
+                   "←→ column %d/%d · L1 R1 category · m more · / search · Enter · Esc    %s %s"),
+    "h_kol": ("←→ / L1 R1 kolumna %d/%d · ↑↓ wiersz · Enter · Esc    %s %s",
+              "←→ / L1 R1 column %d/%d · ↑↓ row · Enter · Esc    %s %s"),
+})
+kat = konzoleto_sciezki.kategoria   # nazwa kategorii/kolumny na ekranie (klucze w kodzie zostają polskie)
+
+NARROW_W = 70     # okno węższe niż tyle kolumn dostaje krótką podpowiedź w stopce
+GAP = 3          # odstęp między kolumnami
+MIN_W = 14       # węższej kolumny nie zwężamy
+MAX_W = 38       # szersza kolumna nie ma sensu, pełny tekst i tak jest w stopce
+ABORT_CTRL_ALT = {"d", "a", "t", "l"}   # skróty otwierające menu = to samo zamyka
+SEP = "-"        # etykieta wiersza-przerwy
+DYN = "~"        # etykieta wiersza „tu wstaw najczęstsze"
+DYN_N = 4        # tyle najczęstszych pozycji w miejscu znacznika
+FREQ_COL = "często"
+FREQ_N = 8       # tyle pozycji w kolumnie „często"
+FREQ_MIN = 2     # pozycja wybrana raz to jeszcze nie nawyk
+FREQ_MIN_ROWS = 3
+BUCKETS = ((3600, 1.0), (86400, 0.75), (259200, 0.5), (604800, 0.25))   # starsze: 0,1
+
+
+def usage_log():
+    return os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "herdr-menu", "usage.tsv")
+
+
+def norm(action):
+    """Akcja bez prefiksu typu: dawne dzienniki miały „close_tab", zakładki piszą „herdr:close_tab"."""
+    return action[len("herdr:"):] if action.startswith("herdr:") else action
+
+
+def frequent(menu, cols, skip=(), n=FREQ_N):
+    """Pozycje bieżącej listy, najczęstsze (frecency) wg dziennika użycia menu `menu` (nazwa albo zbiór nazw), bez akcji z `skip`."""
+    menus = {menu} if isinstance(menu, str) else set(menu)
+    skip = {norm(a) for a in skip}
+    now = time.time()
+    score, count = {}, {}
+    try:
+        with open(usage_log(), encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 7 or p[1] not in menus:
+                    continue
+                try:
+                    age = now - time.mktime(time.strptime(p[0], "%Y-%m-%dT%H:%M:%S"))
+                except ValueError:
+                    continue
+                key = norm(p[6])
+                score[key] = score.get(key, 0.0) + next((w for limit, w in BUCKETS if age < limit), 0.1)
+                count[key] = count.get(key, 0) + 1
+    except OSError:
+        return []
+    items = {}
+    for col in cols:
+        for item in col:
+            if item[1] is not None:              # None = przerwa
+                items.setdefault(norm(item[1]), item)  # akcja -> (etykieta, akcja); pomija usunięte z listy
+    ranked = sorted((a for a in score if a in items and a not in skip and count[a] >= FREQ_MIN),
+                    key=lambda a: (-score[a], -count[a]))
+    return [items[a] for a in ranked[:n]]
+
+
+def tidy(col):
+    """Kolumna bez podwójnych przerw i bez przerw na początku i końcu."""
+    out = []
+    for item in col:
+        if item[1] is None and (not out or out[-1][1] is None):
+            continue
+        out.append(item)
+    while out and out[-1][1] is None:
+        out.pop()
+    return out
+
+
+def fill_dynamic(menu, cols, c):
+    """Zamienia wiersz-znacznik kolumny c na najczęstsze pozycje spoza tej kolumny (albo go usuwa)."""
+    mark = next(i for i, it in enumerate(cols[c]) if it[0] == DYN and it[1] == DYN)
+    fixed = {a for _, a in cols[c] if a not in (None, DYN)}
+    others = [[it for it in col if it[1] != DYN] for col in cols]
+    extra = frequent(menu, others, skip=fixed, n=DYN_N)
+    cols[c][mark:mark + 1] = extra
+    cols[c] = tidy(cols[c])
+
+
+def directives(path):
+    """Dyrektywy pliku (linie `#! nazwa [argumenty]`) jako słownik nazwa -> lista argumentów."""
+    out = {}
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#!"):
+            parts = line[2:].split()
+            if parts:
+                out[parts[0]] = parts[1:]
+    return out
+
+
+def load_tabs(path):
+    """Plik z `#! zakładki`: lista (zakładka, grupy, kolumny) w kolejności pierwszego wystąpienia zakładki."""
+    tabs = {}
+    for line in open(path, encoding="utf-8"):
+        line = line.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        p = line.split("\t")
+        if len(p) < 3:
+            continue
+        label = p[2]
+        action = p[3] if len(p) > 3 and p[3] else label
+        if label == SEP:
+            label, action = "", None
+        elif label == DYN:
+            continue            # „najczęstsze" robi tu zakładka „szybkie", nie znacznik w kolumnie
+        groups = tabs.setdefault(p[0], {})
+        groups.setdefault(p[1], []).append((label, action))
+    return [(t, list(g), [tidy(c) for c in g.values()]) for t, g in tabs.items()]
+
+
+def origins(tabs):
+    """Akcja (bez prefiksu) -> nazwa pierwszej zakładki, w której leży."""
+    out = {}
+    for tname, _, cols in tabs:
+        for col in cols:
+            for _, act in col:
+                if act is not None:
+                    out.setdefault(norm(act), tname)
+    return out
+
+
+def quick_tab(tabs, menus, n, flat=False, skip=()):
+    """Zakładka „szybkie": n najczęstszych pozycji wszystkich zakładek, w kolumnach wg zakładki źródłowej
+    (kolejność kolumn = ranga ich najlepszej pozycji), z `flat` w jednej kolumnie wg rangi.
+    None, gdy historia jest za krótka."""
+    top = frequent(menus, [c for _, _, cols in tabs for c in cols], skip=skip, n=n)
+    if len(top) < FREQ_MIN_ROWS:
+        return None
+    if flat:
+        return ("szybkie", ["szybkie"], [top])
+    src, cols = origins(tabs), {}
+    for item in top:
+        cols.setdefault(src[norm(item[1])], []).append(item)
+    return ("szybkie", list(cols), list(cols.values()))
+
+
+# Labels may come from pane content: no character that drives the terminal or reorders the text gets through (\x01–\x04 and
+# \x1f are this program's own markers, \t separates the columns).
+UNSAFE = re.compile("[\x05-\x08\x0b-\x1e\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def load(path):
+    names, cols = [], {}
+    for line in open(path, encoding="utf-8"):
+        line = UNSAFE.sub("", line.rstrip("\n"))
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        p = line.split("\t")
+        if len(p) < 2:
+            continue
+        label = p[1]
+        action = p[2] if len(p) > 2 and p[2] else label
+        if label == SEP:
+            label, action = "", None
+        elif label == DYN and not (len(p) > 2 and p[2]):
+            action = DYN
+        if len(p) > 2 and p[2] == "-":
+            action = None                       # wiersz tylko do oglądania (nagłówek kategorii)
+        if action and len(p) > 3 and p[3]:
+            CATS[action] = p[3]
+        if p[0].startswith("\x01"):
+            if action:
+                EXTRA.append((label, action))   # ukryta grupa: tylko do szukania
+            continue
+        if p[0] not in cols:
+            names.append(p[0])
+            cols[p[0]] = []
+        cols[p[0]].append((label, action))
+    return names, [cols[n] for n in names]
+
+
+def split_column(col, body):
+    """Dzieli kolumnę wyższą niż body na kilka, bez przewijania w pionie: najpierw po przerwach `-`, a segment dłuższy
+    niż body po równo. Kawałki łączymy z powrotem (z przerwą), dopóki mieszczą się w body, żeby nie robić kolumn-kikutów."""
+    if len(col) <= body:
+        return [col]
+    segs, cur = [], []
+    for it in col:
+        if it[1] is None:
+            if cur:
+                segs.append(cur)
+            cur = []
+        else:
+            cur.append(it)
+    if cur:
+        segs.append(cur)
+    pieces = []
+    for s in segs:
+        if len(s) <= body:
+            pieces.append(s)
+        else:
+            size = -(-len(s) // -(-len(s) // body))
+            pieces += [s[i:i + size] for i in range(0, len(s), size)]
+    chunks, cur = [], []
+    for p in pieces:
+        if cur and len(cur) + 1 + len(p) > body:
+            chunks.append(cur)
+            cur = []
+        cur = cur + [("", None)] + p if cur else list(p)
+    chunks.append(cur)
+    return chunks
+
+
+def fit_columns(names, cols, body, col0=0):
+    """Wszystkie kolumny mieszczą się w body wierszy; zwraca (nazwy, kolumny, nowy numer kolumny col0)."""
+    out_names, out_cols, new0 = [], [], 0
+    for i, (n, col) in enumerate(zip(names, cols)):
+        if i == col0:
+            new0 = len(out_cols)
+        for k, part in enumerate(split_column(col, body)):
+            out_names.append(n if k == 0 else "%s %d" % (n, k + 1))
+            out_cols.append(part)
+    return out_names, out_cols, new0
+
+
+def dw(s):
+    """Szerokość tekstu w komórkach terminala: emoji i znaki szerokie = 2, łączące = 0, znak + VS16 (☣️) = 2, sekwencja ZWJ = 2."""
+    if s.isascii():
+        return len(s)
+    n, last, join = 0, 0, False
+    for ch in s:
+        if ch == "\ufe0f":
+            if last == 1:
+                n, last = n + 1, 2
+            continue
+        if ch == "\u200d":
+            join = True
+            continue
+        if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue
+        if join:
+            join, last = False, 0
+            continue
+        last = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        n += last
+    return n
+
+
+def clip(s, w):
+    if dw(s) <= w:
+        return s
+    while s and dw(s) > w - 1:
+        s = s[:-1]
+    return s + "…"
+
+
+def pad(s, w):
+    return s + " " * max(0, w - dw(s))
+
+
+# Znaki sterujące na początku etykiety (pozycje projektów, herdr-projekty): \x02 pogrubienie, \x03 nagłówek kategorii
+# (pogrubiony, razem z akcją „-” nie do wyboru), \x04 przyciemniony wiersz („więcej ▸”). Etykieta „OZDOBNIK\x1fNAZWA”:
+# ozdobnik (znacznik + ikona, stała szerokość) rysuje się w x kolumny, nazwa po pozycjonowaniu kursora (\x1b[…G), więc
+# emoji rysowane węziej niż liczymy rozjeżdża najwyżej własną komórkę, nie następne kolumny.
+CATS = {}      # akcja -> kategoria (4. pole wiersza), do nawiasu „(kategoria)” w wynikach szukania
+EXTRA = []     # pozycje ukrytej grupy \x01…: tylko do szukania, bez kolumny
+
+
+def plain(label):
+    label = label.lstrip("\x02\x03\x04")
+    return label.split("\x1f", 1)[-1]
+
+
+def label_w(label):
+    label = label.lstrip("\x02\x03\x04")
+    if "\x1f" in label:
+        orn, name = label.split("\x1f", 1)
+        return dw(orn) + dw(name)
+    return dw(label)
+
+
+def render_cell(item, width, x, cur):
+    """Komórka wiersza o szerokości width, zaczynająca się w kolumnie ekranu x (od 1)."""
+    label = item[0]
+    style = ""
+    if label[:1] == "\x02":
+        style, label = "\x1b[1m", label[1:]
+    elif label[:1] == "\x03":
+        style, label = "\x1b[1m", label[1:]
+    elif label[:1] == "\x04":
+        style, label = "\x1b[2m", label[1:]
+    if "\x1f" in label:
+        orn, name = label.split("\x1f", 1)
+        ow = dw(orn)
+        text = clip(name, max(1, width - ow))
+        body = "\x1b[%dG%s\x1b[%dG%s%s" % (x, orn, x + ow, text, " " * max(0, width - ow - dw(text)))
+    else:
+        body = pad(clip(label, width), width)
+    if cur:
+        return "\x1b[7m%s\x1b[0m" % body
+    return "%s%s\x1b[0m" % (style, body) if style else body
+
+
+def column_widths(names, cols, avail):
+    """Szerokości kolumn: naturalne, zwężane od najszerszej, o ile dzięki temu WSZYSTKIE wejdą naraz. Gdy nawet po zwężeniu
+    nie wchodzą (menu z wieloma kolumnami), zostają naturalne i przewijamy poziomo: lepsze całe etykiety niż same „…"."""
+    nat = [min(MAX_W, max([dw(names[i])] + [label_w(l) for l, _ in cols[i]]) + 2) for i in range(len(cols))]
+    w = list(nat)
+    while sum(w) + GAP * (len(w) - 1) > avail:
+        i = max(range(len(w)), key=lambda k: w[k])
+        if w[i] <= MIN_W:
+            return [min(x, avail) for x in nat]
+        w[i] -= 1
+    return w
+
+
+def visible_range(w, cur, first, avail):
+    """Zakres kolumn [a, b] mieszczący się w avail i zawierający kursor; first = poprzedni początek."""
+    a = min(first, cur)
+    while True:
+        b, used = a, w[a]
+        while b + 1 < len(w) and used + GAP + w[b + 1] <= avail:
+            b += 1
+            used += GAP + w[b]
+        if cur <= b or a >= cur:
+            return a, b
+        a += 1
+
+
+def token_score(tok, text):
+    """Mniejszy = lepiej; None gdy token nie pasuje. Podciąg (najlepiej od początku słowa) bije znaki po kolei."""
+    i = text.find(tok)
+    if i >= 0:
+        return i * 0.1 + (0 if i == 0 or not text[i - 1].isalnum() else 1)
+    pos, first = -1, None
+    for ch in tok:
+        pos = text.find(ch, pos + 1)
+        if pos < 0:
+            return None
+        if first is None:
+            first = pos
+    span = pos - first
+    if span > 2 * len(tok) + 4:     # znaki rozrzucone po długiej nazwie to przypadek, nie skrót
+        return None
+    return 5 + span + first * 0.1
+
+
+def fuzzy_score(query, name, group):
+    """Suma po słowach zapytania: dopasowanie do nazwy albo (z karą) do grupy; None gdy któreś słowo nie pasuje."""
+    name, group = name.lower(), group.lower()
+    total = 0.0
+    for tok in query.lower().split():
+        a, b = token_score(tok, name), token_score(tok, group)
+        if b is not None:
+            b += 3
+        best = min((x for x in (a, b) if x is not None), default=None)
+        if best is None:
+            return None
+        total += best
+    return total
+
+
+def search_rows(query, names, cols):
+    """Wyniki szukania ze wszystkich kolumn jako lista (etykieta, akcja); kolumny „ostatnie"/„często" tylko wskazują kolejność."""
+    synthetic = ("ostatnie", FREQ_COL)
+    order, label, group = [], {}, {}
+    for n, col in zip(names, cols):
+        for lab, act in col:
+            if act is None or act.startswith("@"):
+                continue
+            if act not in label:
+                order.append(act)
+                label[act] = lab
+            if n not in synthetic and act not in group:
+                group[act] = CATS.get(act, n)
+    for lab, act in EXTRA:
+        if act not in label:
+            order.append(act)
+            label[act] = lab
+    for act in order:
+        if act in CATS:
+            group[act] = CATS[act]
+    scored = []
+    for k, act in enumerate(order):
+        sc = fuzzy_score(query, plain(label[act]).replace("●", "").strip(), group.get(act, ""))
+        if sc is not None:
+            scored.append((sc, k, act))
+    scored.sort()
+    return [("%s  (%s)" % (label[a], group[a]) if a in group else label[a], a) for _, _, a in scored]
+
+
+def read_keys(fd, search=False):
+    """Czyta wejście i zwraca listę zdarzeń: up down left right enter abort home end.
+
+    search=True: znaki drukowalne dają "ch:<znak>", backspace "bs", ctrl+u "clear", a goły Esc "esc" (nie "abort")."""
+    data = os.read(fd, 64)
+    # sam ESC to Esc; ESC doczytuje resztę sekwencji, która mogła dojść chwilę później
+    if data == b"\x1b" and select.select([fd], [], [], 0.04)[0]:
+        data += os.read(fd, 64)
+    s = data.decode("utf-8", "ignore")
+    ev, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c != "\x1b":
+            i += 1
+            if c in "\r\n":
+                ev.append("enter")
+            elif c == "\x03" or (c == "q" and not search):
+                ev.append("abort")
+            elif search and c in "\x7f\x08":
+                ev.append("bs")
+            elif search and c == "\x15":
+                ev.append("clear")
+            elif search and c >= " ":
+                ev.append("ch:" + c)
+            elif search and c == "\t":
+                ev.append("more")                  # tryb szukania: litery są tekstem, więc „więcej ▸" bierze Tab
+            elif search:
+                pass
+            elif c == "\t":
+                ev.append("tabnext")
+            elif c == "/":
+                ev.append("slash")                 # włącza szukanie fuzzy w menu bez trybu szukania (jak w vimie)
+            elif c in "mM":
+                ev.append("more")                  # kursor na „więcej ▸" bieżącej kategorii
+            elif c in "kK":
+                ev.append("up")
+            elif c in "jJ":
+                ev.append("down")
+            elif c in "hH":
+                ev.append("left")
+            elif c == "l":
+                ev.append("right")
+            continue
+        # ESC + coś
+        if i + 1 >= len(s):
+            ev.append("esc" if search else "abort")
+            break
+        n = s[i + 1]
+        if n in "[O":
+            j = i + 2
+            while j < len(s) and not ("@" <= s[j] <= "~"):
+                j += 1
+            params, final = s[i + 2 : j], s[j] if j < len(s) else ""
+            i = j + 1
+            nums = params.split(";")
+            if final in "ABCDHF":
+                ev.append({"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}[final])
+            elif final == "Z":
+                ev.append("tabprev")
+            elif final == "~" and nums[:2] == ["20", "6"]:
+                ev.append("abort")                     # ctrl+shift+f9 = L3 (otwiera menu „narzędzia”), w popupie zamyka
+            elif final == "~" and nums[0] in ("5", "6", "1", "4", "7", "8"):
+                ev.append({"5": "home", "6": "end", "1": "home", "7": "home", "4": "end", "8": "end"}[nums[0]])
+            elif final == "u" and len(nums) > 1 and nums[0].isdigit() and nums[1].isdigit():
+                # kitty keyboard: ESC [ kod ; mody u   (mody-1: 2 = alt, 4 = ctrl)
+                bits, ch = int(nums[1]) - 1, chr(int(nums[0]))
+                if bits & 6 == 6:
+                    ev.append(ctrl_alt(ch))
+                elif ch == "\r":
+                    ev.append("enter")
+            continue
+        # ESC + znak sterujący = ctrl+alt+litera (ESC ^D = ctrl+alt+d)
+        i += 2
+        if "\x01" <= n <= "\x1a" and n not in "\r\n":
+            ev.append(ctrl_alt(chr(ord(n) + 96)))
+        elif n == "\x1b":
+            ev.append("esc" if search else "abort")
+    return [e for e in ev if e]
+
+
+def ctrl_alt(letter):
+    if letter in ABORT_CTRL_ALT:
+        return "abort"
+    return {"f": "tabprev", "g": "tabprev", "o": "tabnext", "e": "left", "r": "right", "v": "left", "w": "right"}.get(letter)
+
+
+def fit_hint(hint, status, width):
+    """Footer hint in `width` columns. Every hint ends with the status (position and the ▲▼ marks); when the whole line
+    is too long, the keys are cut and the status stays, because it is the only part that changes while moving."""
+    if dw(hint) <= width or not status.strip() or not hint.endswith(status):
+        return clip(hint, width)
+    status = status.rstrip()
+    return clip(hint[:len(hint) - len(status)].rstrip(), max(1, width - dw(status) - 2)) + "  " + status
+
+
+def main():
+    if len(sys.argv) < 2 or not os.access(sys.argv[1], os.R_OK):
+        print(TXT["brak_pliku"] % (sys.argv[1] if len(sys.argv) > 1 else ""), file=sys.stderr)
+        time.sleep(2)
+        return 1
+    path = sys.argv[1]
+    prompt = sys.argv[2] if len(sys.argv) > 2 else "› "
+    name = sys.argv[3] if len(sys.argv) > 3 else "menu"
+    opts = directives(path)
+    skok = "skok" in opts                # `#! skok`: L1/R1 przeskakują od kategorii (nagłówka) do kategorii
+    col0 = 0
+    tabs, src, tab = [], {}, 0         # zakładki: (nazwa, grupy, kolumny); jedna zwykła siatka = pusta lista
+    if "zakładki" in opts:
+        hidden = set(opts.get("ukryte", []))   # zakładki tylko do wywołań bez menu (np. koło: herdr-menu koło N)
+        every = load_tabs(path)
+        tabs = [t for t in every if t[0] not in hidden]
+        if "jedna-siatka" in opts:           # wszystkie widoczne zakładki w jednej siatce: grupy to kolumny, bez paska zakładek
+            tabs = [("menu", [n for t in tabs for n in t[1]], [c for t in tabs for c in t[2]])]
+        # „szybkie" pomija to, co ma szybsze miejsce: pozycje ukrytych zakładek (koło) i pierwszy prompt (stuknięcie Y)
+        first = next((c[0][1] for t in tabs if t[0] == "prompty" for c in t[2][:1] if c), None)
+        skip = [a for t in every if t[0] in hidden for c in t[2] for _, a in c if a] + ([first] if first else [])
+        src = origins(tabs)                 # przed wstawieniem „szybkie": ma wskazywać zakładkę źródłową
+        quick = int(opts["szybkie"][0]) if opts.get("szybkie") else 0
+        if quick and (qt := quick_tab(tabs, set(opts.get("dziennik", [])) | {t[0] for t in tabs}, quick, "płasko" in opts, skip)):
+            tabs.insert(0, qt)
+        tab, col0 = 0, 0                    # NAZWA = zakładka albo grupa (kolumna) startowa
+        for i, t in enumerate(tabs):
+            if t[0] == name:
+                tab = i
+                break
+            if name in t[1]:
+                tab, col0 = i, t[1].index(name)
+                break
+        names, cols = tabs[tab][1], tabs[tab][2]
+    else:
+        names, cols = load(path)
+    if not cols:
+        print(TXT["pusta_lista"] % path, file=sys.stderr)
+        time.sleep(2)
+        return 1
+    if not tabs:
+        marked = [i for i, col in enumerate(cols) if any(it[0] == DYN and it[1] == DYN for it in col)]
+        if marked:
+            fill_dynamic(name, cols, marked[0])
+        elif "ostatnie" not in names and "bez-często" not in opts:
+            top = frequent(name, cols)
+            if len(top) >= FREQ_MIN_ROWS:
+                names.insert(0, FREQ_COL)
+                cols.insert(0, top)
+
+    search = os.environ.get("HERDR_TABMENU_SEARCH") == "1" and len(tabs) <= 1
+    all_names, all_cols = names, cols      # pełna siatka; names/cols pokazują w trybie szukania wyniki
+    query, saved = "", (0, 0)
+
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+    if len(tabs) <= 1:                      # pionowe przewijanie niedopuszczalne: za wysoka kolumna dzieli się na kolejne
+        try:
+            H = os.get_terminal_size(fd)[1]
+        except OSError:
+            H = 24
+        names, cols, col0 = fit_columns(names, cols, max(1, H - 5), col0)
+        all_names, all_cols = names, cols
+    start = (0, 0)
+    at = os.environ.get("HERDR_TABMENU_AT")   # kursor startuje na pozycji o tej akcji (powrót z pełnej listy)
+    if at and at.startswith("@kat:"):         # „@kat:NAZWA": pierwsza pozycja pod nagłówkiem kategorii (herdr-menu-siatka)
+        head = "\x03" + kat(at[5:]).upper() + " ·"
+        start = next(((c, r + 1 + next((k for k, it in enumerate(colx[r + 1:]) if it[1] is not None), 0))
+                      for c, colx in enumerate(cols) for r, it in enumerate(colx) if it[0].startswith(head)), (0, 0))
+    elif at:
+        start = next(((c, r) for c, colx in enumerate(cols) for r, it in enumerate(colx) if it[1] == at), (0, 0))
+
+    def out(t):
+        os.write(fd, t.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)   # Enter jako \r, ctrl-s/q nie zamrażają
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l")
+
+    col, want, top, first = (col0 if tabs else start[0]), (0 if tabs else start[1]), 0, 0
+    result = None
+
+    def step(c, r, d):
+        """Następny wiersz kolumny c od r w kierunku d (zawija), z pominięciem przerw."""
+        n = len(cols[c])
+        for _ in range(n):
+            r = (r + d) % n
+            if cols[c][r][1] is not None:
+                break
+        return r
+
+    def real_pos(c, r):
+        """(numer, liczba) pozycji kolumny c bez przerw."""
+        real = [k for k, it in enumerate(cols[c]) if it[1] is not None]
+        return real.index(r) + 1, len(real)
+
+    def row_now():
+        r = min(want, len(cols[col]) - 1)
+        return r if cols[col][r][1] is not None else step(col, r, 1)
+
+    def jump(e):
+        """L1/R1 przy `#! skok`: kursor na pierwszej pozycji następnej/poprzedniej kategorii (zawija); pierwsza „kategoria” to początek siatki."""
+        nonlocal col, want
+        anchors = [(0, step(0, -1, 1))]
+        for c in range(len(cols)):
+            for r, (lab, act) in enumerate(cols[c]):
+                if act is None and lab[:1] == "\x03":
+                    nxt = next((k for k in range(r + 1, len(cols[c])) if cols[c][k][1] is not None), None)
+                    if nxt is not None:
+                        anchors.append((c, nxt))
+        here = (col, row_now())
+        if e == "tabnext":
+            col, want = next((a for a in anchors if a > here), anchors[0])
+        else:
+            col, want = next((a for a in reversed(anchors) if a < here), anchors[-1])
+
+    def do_more():
+        """`m`: kursor na wierszu „więcej ▸" kafla (kategorii), w którym stoi; bez kafla albo bez „więcej" nic nie robi."""
+        nonlocal want
+        c, r = col, row_now()
+        start = next((k for k in range(r, -1, -1) if cols[c][k][1] is None and cols[c][k][0][:1] == "\x03"), None)
+        if start is None:
+            return
+        for k in range(start + 1, len(cols[c])):
+            lab, act = cols[c][k]
+            if act is None and lab[:1] == "\x03":
+                return
+            if act and act.startswith("@więcej:"):
+                want = k
+                return
+
+    def set_query(q):
+        """Zmienia zapytanie: niepuste = jedna kolumna „szukaj" z wynikami, puste = wraca siatka z dawnym kursorem."""
+        nonlocal query, names, cols, col, want, top, first, saved
+        was = bool(query)
+        query = q
+        if q:
+            if not was:
+                saved = (col, want)
+            names, cols = ["szukaj"], [search_rows(q, all_names, all_cols) or [(TXT["brak_wynikow"], None)]]
+            col, want, top, first = 0, 0, 0, 0
+        elif was:
+            names, cols = all_names, all_cols
+            (col, want), top, first = saved, 0, 0
+
+    def set_tab(i):
+        """Przełącza zakładkę: kursor wraca w lewy górny róg nowej siatki."""
+        nonlocal tab, names, cols, col, want, top, first
+        tab = i
+        _, names, cols = tabs[i]
+        col, want, top, first = 0, 0, 0, 0
+
+    def draw():
+        nonlocal top, first
+        try:
+            W, H = os.get_terminal_size(fd)
+        except OSError:
+            W, H = 80, 24
+        avail = W - 2
+        w = [avail] if query else column_widths(names, cols, avail)
+        a, b = visible_range(w, col, first, avail)
+        first = a
+        tabbed = len(tabs) > 1
+        head = not query and len(cols) == 1 and tabbed   # jedna kolumna w zakładkach: nazwa grupy to nazwa zakładki, bez nagłówka
+        body = max(1, H - 5 - tabbed + head)   # (pasek zakładek,) (nagłówek,) kreska, pusty, stopka, podpowiedź
+        row = row_now()
+        if row < top:
+            top = row
+        if row >= top + body:
+            top = row - body + 1
+        buf = ["\x1b[H\x1b[2J"]
+        more_l, more_r = "◀" if a > 0 else " ", "▶" if b < len(cols) - 1 else " "
+        if tabbed:
+            bar = " "
+            for i, t in enumerate(tabs):
+                cell = " %s " % kat(t[0])
+                bar += ("\x1b[1;30;46m%s\x1b[0m" if i == tab else "\x1b[2m%s\x1b[0m") % cell + " "
+            buf.append(bar + "\r\n")
+        # nagłówek
+        if head:
+            pass
+        elif query:
+            found = sum(1 for it in cols[0] if it[1] is not None)
+            line = "\x1b[1;7m %s \x1b[0m  %d" % (clip(TXT["szukaj"] + query + "▌", avail - 12), found)
+            buf.append(line + "\r\n")
+        else:
+            line = more_l + " "
+            for i in range(a, b + 1):
+                cell = clip(kat(names[i]), w[i]).ljust(w[i])
+                line += ("\x1b[1;7m%s\x1b[0m" if i == col else "\x1b[1;2m%s\x1b[0m") % cell
+                if i < b:
+                    line += " " * GAP
+            buf.append(line + " " + more_r + "\r\n")
+        buf.append("\x1b[2m" + "─" * W + "\x1b[0m\r\n")
+        # wiersze
+        xs, xx = {}, 3
+        for i in range(a, b + 1):
+            xs[i] = xx
+            xx += w[i] + GAP
+        for r in range(top, top + body):
+            line = " " * 2
+            for i in range(a, b + 1):
+                if r < len(cols[i]):
+                    line += render_cell(cols[i][r], w[i], xs[i], i == col and r == row)
+                else:
+                    line += " " * w[i]
+                if i < b:
+                    line += " " * GAP
+            buf.append(line.rstrip() + "\r\n" if r < top + body - 1 else line.rstrip())
+        # stopka: pełna etykieta wybranej pozycji + podpowiedź przy dolnej krawędzi
+        label, action = cols[col][row]
+        if action is None:
+            pos = "0/0"             # „(brak wyników)"
+        else:
+            if action.startswith("@"):
+                label = plain(label)
+            elif action != label and not action.startswith("herdr:"):
+                label = action      # w stopce pełny tekst, który zostanie wysłany (akcja herdr to nazwa, nie tekst)
+            pos = "%d/%d" % real_pos(col, row)
+        more = ""
+        if top > 0:
+            more += "▲"
+        if top + body < len(cols[col]):
+            more += "▼"
+        buf.append("\x1b[%d;1H\x1b[1m%s\x1b[0m" % (H - 1, clip(prompt + label, W - 1)))
+        if query:
+            hint = TXT["h_szukanie"] % (pos, more)
+        elif search:
+            hint = (TXT["h_pisz_skok"] if skok else TXT["h_pisz"]) % (pos, more)
+        elif head:
+            hint = TXT["h_zakladka"] % (pos, more)
+        elif tabbed:
+            hint = TXT["h_zakladki"] % (pos, more)
+        elif skok and len(cols) == 1:      # jedna kolumna: bez „kolumna 1/1"
+            hint = TXT["h_kat"] % (pos, more)
+            if W < NARROW_W or dw(hint) > W - 1:
+                hint = TXT["h_kat_waski"] % (pos, more)
+        elif skok:
+            hint = TXT["h_kol_skok"] % (col + 1, len(cols), pos, more)
+            # narrow window (portrait monitor, popup next to the sidebar): the short hint, so the position and ▼ still fit
+            if W < NARROW_W or dw(hint) > W - 1:
+                hint = TXT["h_kol_waski"] % (col + 1, len(cols), pos, more)
+        else:
+            hint = TXT["h_kol"] % (col + 1, len(cols), pos, more)
+        buf.append("\x1b[%d;1H\x1b[2m%s\x1b[0m" % (H, fit_hint(hint, "%s %s" % (pos, more), W - 1)))
+        out("".join(buf))
+
+    # Osłona po starcie (HERDR_TABMENU_GRACE, sekundy): Enter z puszczenia A po akordzie A + ← (stuknięcie A = Enter przy
+    # puszczeniu) nie może wybrać pierwszej pozycji zaraz po otwarciu popupu
+    grace_until = time.time() + float(os.environ.get("HERDR_TABMENU_GRACE") or 0)
+    try:
+        draw()
+        size = os.get_terminal_size(fd)
+        while result is None:
+            if not select.select([fd], [], [], 0.25)[0]:
+                try:
+                    if os.get_terminal_size(fd) != size:
+                        size = os.get_terminal_size(fd)
+                        draw()
+                except OSError:
+                    pass
+                continue
+            for e in read_keys(fd, search):
+                if e == "abort" or (e == "esc" and not query):
+                    result = False
+                    break
+                if e == "enter":
+                    if time.time() < grace_until:
+                        continue
+                    if cols[col][row_now()][1] is None:     # „(brak wyników)": nie ma co otwierać
+                        continue
+                    result = True
+                    break
+                if e == "slash":
+                    if len(tabs) <= 1 and not search:
+                        search = True              # od teraz litery to tekst zapytania; Esc czyści, drugi Esc wychodzi
+                    continue
+                if e == "more":
+                    if not query:
+                        do_more()
+                    continue
+                if e == "esc" or e == "clear":
+                    set_query("")
+                elif e == "bs":
+                    set_query(query[:-1])
+                elif e.startswith("ch:"):
+                    set_query(query + e[3:])
+                elif len(tabs) > 1 and not query and (e in ("tabprev", "tabnext") or (len(cols) == 1 and e in ("left", "right"))):
+                    set_tab((tab + (1 if e in ("tabnext", "right") else -1)) % len(tabs))   # jedna kolumna: ←/→ też zmieniają zakładkę
+                elif skok and not query and e in ("tabprev", "tabnext"):
+                    jump(e)
+                elif e in ("left", "right", "tabprev", "tabnext"):
+                    col = (col + (1 if e in ("right", "tabnext") else -1)) % len(cols)
+                else:
+                    if e == "home":
+                        want = step(col, -1, 1)
+                    elif e == "end":
+                        want = step(col, 0, -1)
+                    else:
+                        want = step(col, row_now(), 1 if e == "down" else -1)
+            if result is None:
+                draw()
+    finally:
+        restore()
+
+    if not result:
+        return 0
+    row = row_now()
+    label, action = cols[col][row]
+
+    # dziennik użycia: kiedy, które menu, grupa (i jej numer), pozycja w grupie, etykieta, akcja
+    group = names[col]
+    if tabs:                                  # menu = zakładka (przy „szybkie" źródłowa), by raport i frecency się zgadzały
+        name = tabs[tab][0]
+        if len(cols) > 1 and name != "szybkie":
+            name = names[col]                 # zakładka z kilkoma kolumnami (prompty · komendy · akcje): menu = kolumna
+        if name == "szybkie":
+            group, name = "szybkie", src.get(norm(action), name)
+    if "dziennik-kategoria" in opts and action in CATS:   # herdr-menu-siatka: kolumny to kafle, więc menu = kategoria pozycji
+        name = group = CATS[action]
+    elif not group.strip():
+        group = CATS.get(action, group)
+    label = plain(label)                      # bez znaków sterujących i ikony
+    try:
+        logdir = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "herdr-menu")
+        os.makedirs(logdir, exist_ok=True)
+        with open(os.path.join(logdir, "usage.tsv"), "a", encoding="utf-8") as f:
+            dev = konzoleto_sciezki.urzadzenie()      # 8. kolumna = urządzenie, nauka w ściągawce pada
+            f.write("\t".join([time.strftime("%Y-%m-%dT%H:%M:%S"), name, group, str(col), str(real_pos(col, row)[0]), label, action,
+                               dev]) + "\n")
+    except OSError:
+        pass
+
+    print(action)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

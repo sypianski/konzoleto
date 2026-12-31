@@ -1,0 +1,49 @@
+name: "Błąd / Bug report"
+description: "Coś nie działa, jak powinno / Something does not work as it should"
+title: "[Błąd / Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dziękujemy za zgłoszenie! Najpierw uruchom `bash install.sh doctor --raport` (instrukcja niżej) i wklej wynik: oszczędza to wielu pytań.
+        Thank you for reporting! First run `bash install.sh doctor --raport` (see below) and paste the result: it saves a lot of back-and-forth.
+  - type: textarea
+    id: co-robiles
+    attributes:
+      label: "Co robiłeś? / What were you doing?"
+      description: "Kroki prowadzące do problemu / The steps that led to the problem"
+      placeholder: "1. Otworzyłem Konsole… / 1. I opened Konsole…"
+    validations:
+      required: true
+  - type: textarea
+    id: oczekiwanie
+    attributes:
+      label: "Czego oczekiwałeś? / What did you expect?"
+    validations:
+      required: true
+  - type: textarea
+    id: co-sie-stalo
+    attributes:
+      label: "Co się stało? / What happened instead?"
+      description: "Komunikaty błędów wklej tekstem, nie zrzutem, jeśli się da / Paste error messages as text rather than a screenshot if you can"
+    validations:
+      required: true
+  - type: input
+    id: urzadzenie
+    attributes:
+      label: "Wersja i urządzenie / Version and device"
+      description: "Wersja konzoleto (plik VERSION albo wiersz „wersja konzoleto” w raporcie), model urządzenia i wersja SteamOS / konzoleto version (the VERSION file or the first line of the report), device model and SteamOS version"
+      placeholder: "np. 0.2.19, Steam Deck OLED, SteamOS 3.7 / e.g. 0.2.19, Steam Deck OLED, SteamOS 3.7"
+    validations:
+      required: true
+  - type: textarea
+    id: raport-doctor
+    attributes:
+      label: "Raport doctor / doctor report"
+      description: |
+        Uruchom `bash install.sh doctor --raport` (na Decku, w klonie repo, zwykle `~/src/konzoleto`; na maszynie z herdr w jej klonie) i wklej wynik. Raport jest zanonimizowany (bez nazwy użytkownika, nazw hostów, adresów IP/MAC i tokenów), ale przejrzyj go przed wysłaniem.
+        Run `bash install.sh doctor --raport` (on the Deck, in the repo clone, usually `~/src/konzoleto`; on the herdr machine, in its clone) and paste the output. The report is anonymized (no user name, host names, IP/MAC addresses or tokens), but review it before sending.
+      placeholder: "Wklej tutaj / Paste here"
+    validations:
+      required: true

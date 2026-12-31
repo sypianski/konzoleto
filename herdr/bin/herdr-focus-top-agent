@@ -1,0 +1,22 @@
+#!/bin/bash
+# Skok do agenta, który potrzebuje uwagi (prefix+enter, ctrl+alt+l; na padzie: menu B (akcje › Agent czekający)):
+#   1. zablokowany (czeka na zgodę/odpowiedź), najświeższa zmiana stanu pierwsza,
+#   2. skończony (idle/done), ostatnio zakończony pierwszy (completion_seq),
+#   3. pracujący.
+# Bieżący pane jest pomijany, więc drugie stuknięcie przełącza między dwoma ostatnio skończonymi agentami.
+# Serwer herdr (herdr.service) ma okrojony PATH bez ~/.local/bin — stąd jawny PATH.
+export PATH="$HOME/.local/bin:$PATH"
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+konzoleto_dziennik zdarzenie agent-czeka agent-czeka zdarzenie:agent-czeka   # nauka w ściągawce pada (herdr-sciagawka)
+
+target=$(herdr agent list | jq -r '
+  [.result.agents[]
+   | select(.focused | not)
+   | . + {_p: (if .agent_status == "blocked" then 0
+               elif .agent_status == "idle" or .agent_status == "done" then 1
+               elif .agent_status == "working" then 2 else 3 end),
+          _s: (.completion_seq // .state_change_seq // 0)}]
+  | sort_by([._p, -._s])
+  | .[0].pane_id // empty')
+# agent focus przyjmuje pane_id (terminal_id kończy się agent_not_found)
+[ -n "$target" ] && herdr agent focus "$target"

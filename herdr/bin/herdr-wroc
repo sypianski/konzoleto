@@ -1,0 +1,13 @@
+#!/bin/bash
+# Przełącza między dwiema ostatnimi rozmowami (pane z agentem) w herdr — F8 = L2 na padzie.
+# Historię fokusu (najwyżej 5, bieżąca w pierwszej linii) prowadzi usługa herdr-fokus-historio w
+# ~/.local/state/herdr/wroc; po skoku sama przestawia kolejność, więc kolejne L2 chodzą tam i z powrotem.
+# Gdy poprzednia rozmowa została zamknięta, skacze do następnej z listy.
+# Serwer herdr (herdr.service) ma okrojony PATH bez ~/.local/bin — stąd jawny PATH.
+export PATH="$HOME/.local/bin:$PATH"
+STATE="$HOME/.local/state/herdr/wroc"
+
+[ -s "$STATE" ] || exit 0
+tail -n +2 "$STATE" | while read -r pane; do
+  herdr agent focus "$pane" >/dev/null 2>&1 && break
+done

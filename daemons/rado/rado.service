@@ -1,0 +1,12 @@
+[Unit]
+Description=rado — mouse wheel from the left stick at the pace of the tilt, tap of R2 (Konsole)
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/bin/rado.py
+# Always restarted, but slowly: the daemon comes back by itself after something stopped it (a process blocker, a crash),
+# without spinning when it cannot start at all.
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Małe potwierdzenie akcji: herdr-potwierdz "Zamknąć okno?" → kod 0 tylko po wyborze „Tak, zamknij”.
+`herdr-potwierdz --prompt close_window|close_pane` takes a built-in title in the interface language (PROMPTS), so callers
+that cannot translate on their own (a bash one-liner, a command in config.toml) do not hard-code Polish.
+
+Tytuł, dwie pozycje i jedna przygaszona linia z klawiszami (jak w natywnym oknie herdr przy zamykaniu projektu: Enter potwierdza,
+Esc anuluje). Kursor stoi na „Tak, zamknij” (od 21 XI 2026; wcześniej na „Nie”), więc sam Enter zatwierdza. Bezpiecznik: popup otwiera
+się dopiero po świadomym skrócie (F3/F4/F6, prefix+x), a Esc, q i stuknięcie B zawsze anulują.
+↑/↓ (D-pad, gałka) zmieniają wybór, Enter (A) zatwierdza wybraną pozycję, Esc (stuknięcie B) i ctrl+shift+f9 (przytrzymanie L3) zamykają bez akcji.
+Klawisze rozpoznaje ten sam parser co w herdr-tabmenu (akordy pada w kodowaniu klasycznym i kitty).
+"""
+import importlib.machinery
+import importlib.util
+import os
+import select
+import signal
+import sys
+import termios
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+spec = importlib.util.spec_from_loader("tabmenu", importlib.machinery.SourceFileLoader("tabmenu", os.path.join(HERE, "herdr-tabmenu")))
+tabmenu = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tabmenu)
+
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
+
+TXT = konzoleto_sciezki.Teksty({"nie": ("Nie", "No"), "tak": ("Tak, zamknij", "Yes, close"), "pewnie": ("Na pewno?", "Are you sure?"),
+                                "hint": ("Enter potwierdź · Esc anuluj", "Enter confirm · Esc cancel")})
+PROMPTS = konzoleto_sciezki.Teksty({"close_window": ("Zamknąć okno?", "Close the window?"),
+                                    "close_pane": ("Zamknąć pane?", "Close the pane?")})
+CHOICES = (TXT["nie"], TXT["tak"])
+START = 1   # indeks pozycji, na której stoi kursor po otwarciu: „Tak, zamknij”, więc Enter od razu zatwierdza
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--prompt"]:
+        title = PROMPTS.get(args[1] if len(args) > 1 else "", TXT["pewnie"])
+    else:
+        title = args[0] if args else TXT["pewnie"]
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(t):
+        os.write(fd, t.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(1)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l")
+
+    cur, yes = START, False
+
+    def draw():
+        try:
+            w = os.get_terminal_size(fd)[0]
+        except OSError:
+            w = 40
+        lines = [" \x1b[1m%s\x1b[0m" % title[: w - 2]]
+        for i, c in enumerate(CHOICES):
+            cell = (" " + c).ljust(max(len(c) + 2, 16))
+            lines.append(" " + ("\x1b[7m%s\x1b[0m" % cell if i == cur else cell))
+        lines.append(" \x1b[2m%s\x1b[0m" % TXT["hint"][: w - 2])
+        out("\x1b[H\x1b[2J" + "\r\n".join(lines))
+
+    try:
+        draw()
+        size = os.get_terminal_size(fd)
+        done = False
+        while not done:
+            if not select.select([fd], [], [], 0.25)[0]:
+                try:
+                    if os.get_terminal_size(fd) != size:
+                        size = os.get_terminal_size(fd)
+                        draw()
+                except OSError:
+                    pass
+                continue
+            for e in tabmenu.read_keys(fd):
+                if e == "abort":
+                    done = True
+                    break
+                if e == "enter":
+                    yes, done = cur == 1, True
+                    break
+                if e in ("up", "down", "left", "right", "tabprev", "tabnext"):
+                    cur = 1 - cur
+                elif e == "home":
+                    cur = 0
+                elif e == "end":
+                    cur = 1
+            if not done:
+                draw()
+    finally:
+        restore()
+    return 0 if yes else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

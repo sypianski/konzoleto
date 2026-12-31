@@ -1,0 +1,7 @@
+# Przykład tabeli urzadzenia.tsv: adres źródłowy połączenia ssh → nazwa urządzenia (herdr-urzadzenie, zapasowy sposób wykrywania).
+# Skopiuj do ~/.config/konzoleto/urzadzenia.tsv i wpisz własne adresy (np. z tailnetu); w repo nie trzymaj prawdziwych.
+# Format: adres<TAB>nazwa. Nazwa musi mieć wiersz w profile-urzadzen.tsv (mac, deck albo własna). Adresy poniżej są dokumentacyjne (RFC 5737).
+# Główny sposób to zmienna LC_URZADZENIE wysyłana przez ssh klienta (SetEnv LC_URZADZENIE=deck w ~/.ssh/config) — wtedy tej tabeli nie trzeba.
+# Nieznane urządzenie dostaje profil `ogolne` z profile-urzadzen.tsv; gdy go nie ma, nic się nie zmienia.
+192.0.2.10	mac
+192.0.2.20	deck

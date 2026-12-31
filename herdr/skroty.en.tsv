@@ -1,0 +1,7 @@
+# skroty.en.tsv — numbered prompts for keyboard shortcuts of your own (herdr-menu skrot N); English twin of skroty.tsv, the
+# default when the language is English. Columns: number<TAB>label (for the usage log)<TAB>text sent to the pane. The text goes
+# to the pane with Enter; ending with … = without Enter. The repo binds them to no key: put a [[keys.command]] block with
+# `herdr-menu skrot N` into ~/.config/konzoleto/config-pad.toml. Your own table: ~/.config/konzoleto/skroty.tsv.
+1	continue	continue
+2	where do we stand?	Where do we stand? Briefly: what is done, what is in progress, what is waiting for me.
+3	summarize	Summarize in a few points what has been done and what has not yet.

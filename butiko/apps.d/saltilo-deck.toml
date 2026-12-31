@@ -1,0 +1,22 @@
+# Butiko entry for salto (the app switcher on L4/R4) from the konzoleto repo: daemons/salto. The id is the one the store
+# has always used for it ("saltilo-deck", the daemon's name before 2026-11-28): the store's manifest has the same entry, and
+# the update state on a Deck is kept under this id. The recipe (butiko/nakladka.sh → butiko/wpisy.sh) copies this file to
+# ~/.config/butiko/apps.d/ like konsole-deck.toml next to it, with one difference: it is NOT copied when salto on that Deck
+# is managed from another source (an entry file that points at another repo, an update marker from another repo, or an
+# installation konzoleto does not own); see daemon_butiko_entry in wspolne/daemon.sh.
+[[app]]
+id = "saltilo-deck"
+name = "Salto"
+blurb = "Przełącznik aplikacji"
+blurb_en = "App switcher"
+desc = "L4 przełącza na poprzednią, a R4 na następną otwartą aplikację w trybie gry, bez wchodzenia w menu Steama. Kolejność aplikacji jest zapamiętana."
+desc_en = "In game mode L4 switches to the previous open app and R4 to the next one, without the Steam menu. The order of the apps is remembered."
+color = "#fabd2f"
+kind = "nakladki"
+source = "git"
+repo = "https://github.com/sypianski/konzoleto.git"
+branch = "master"
+channel = "tags"
+path = "~/src/konzoleto"
+paths = ["daemons/salto", "wspolne", "butiko"]
+install = "@butiko/nakladka.sh"

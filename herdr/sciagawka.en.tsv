@@ -1,0 +1,59 @@
+# sciagawka.en.tsv — angielskie opisy ściągawki pada (TASK-22): popup herdr-sciagawka wybiera je, gdy język to angielski (wspolne/jezyk.sh,
+# herdr/lib/konzoleto_sciezki.py: KONZOLETO_LANG → ~/.config/konzoleto/lang → LANG). Plik pomocniczy do sciagawka.tsv, nie samodzielny.
+# English descriptions for the pad cheat sheet (herdr-sciagawka); sciagawka.tsv (Polish) stays the source of truth.
+# Kolumny: sekcja<TAB>przycisk<TAB>opis[<TAB>przycisk na ekranie]
+#   sekcja + przycisk  KLUCZ wiersza z sciagawka.tsv, więc po POLSKU (przycisk jest też kluczem licznika nauki); nie tłumacz ich tu
+#   opis               angielski opis akcji (to, co wyświetla popup)
+#   przycisk na ekranie  tylko gdy zapis przycisku zawiera polskie słowa („B trzymane” → „B held”); pusty = bez zmian
+#   @sekcja<TAB>nazwa po polsku<TAB>nazwa po angielsku   nazwa zakładki na ekranie (klucz zakładki w kodzie zostaje polski)
+# Wiązania (kolumna 4) i licznik (kolumna 5) są tylko w sciagawka.tsv. Wiersz bez tłumaczenia pokazuje polski opis (test pilnuje kompletu).
+# Własna kopia: ~/.config/konzoleto/sciagawka.en.tsv.
+podstawy	A	Enter
+podstawy	B	Esc
+podstawy	X	Backspace
+podstawy	D-pad	arrows
+podstawy	≡	keyboard
+pisanie	Y	first prompt
+pisanie	L1 + A	space
+pisanie	L1 + B	?
+pisanie	L1 + X	delete line
+pisanie	L1 + Y	!
+pisanie	R1 + ↑	paste
+pisanie	R1 + ← →	word left · right
+pisanie	R1 + X  ·  R2 + X	delete word
+pisanie	View	dictation (tap, speak, tap)
+menu i koła	B trzymane	herdr menu	B held
+menu i koła	prawa gałka	prompts wheel	right stick
+menu i koła	lewa gałka	commands  ·  Y + stick = work  ·  X + stick = session	left stick
+menu i koła	L3 trzymane  ·  R1 + ↓	tools menu	L3 held  ·  R1 + ↓
+menu i koła	R3	backlog tasks
+menu i koła	L1 + R3	Claude Code mode
+okna i projekty	A + →  ·  R5	new window
+okna i projekty	A + ↓	new pane
+okna i projekty	A + ←	open project
+okna i projekty	A + ↑	new project
+okna i projekty	X + →  ·  L5	close window
+okna i projekty	X + ↓	close pane
+okna i projekty	X + ←	close project
+okna i projekty	R2 + ← →	previous · next window
+okna i projekty	R2 + ↑ ↓	previous · next project
+okna i projekty	lewy trackpad	pane focus	left trackpad
+okna i projekty	L4 · R4	previous · next app
+widok	L3  ·  R2 + L3	jump to the bottom
+widok	R2 + lewa ↑ ↓	scroll	R2 + left ↑ ↓
+widok	R2 + lewa ← →	word left · right	R2 + left ← →
+widok	R3 trzymane	last reply	R3 held
+widok	R2 stuknięcie	agent waiting for you	R2 tap
+widok	L1 + prawa ↑ ↓	font larger · smaller	L1 + right ↑ ↓
+widok	L1 + prawa ← →	sidebar narrower · wider	L1 + right ← →
+widok	L1 · R1	menu group
+widok	prawy trackpad	mouse	right trackpad
+-	≡ trzymane	this cheat sheet (in the footer)	≡ held
+-	R1 + Y	spare, does nothing
+-	L1 + L3	spare, does nothing
+-	R1 + L3	spare, does nothing
+-	···	Steam quick access menu
+@sekcja	pisanie	typing
+@sekcja	menu i koła	menus & wheels
+@sekcja	okna i projekty	windows & projects
+@sekcja	widok	view

@@ -1,0 +1,8 @@
+# skroty.tsv — ponumerowane prompty dla własnych skrótów klawiatury (herdr-menu skrot N); domyślna, neutralna tabela z repo.
+# Kolumny: numer<TAB>etykieta (do dziennika i opisu)<TAB>tekst do panelu. Tekst idzie do panelu z Enterem; zakończony … = bez
+# Entera (reguły spacji jak w menu.tsv). Repo nie wiąże ich z żadnym klawiszem: blok [[keys.command]] z poleceniem
+# `herdr-menu skrot N` wpisz do ~/.config/konzoleto/config-pad.toml. Własna tabela: ~/.config/konzoleto/skroty.tsv (wygrywa z
+# tą z repo; przy języku angielskim domyślną jest skroty.en.tsv). Ten sam prompt w menu.tsv ma mieć ten sam tekst (test).
+1	kontynuuj	kontynuuj
+2	na czym stoimy?	Na czym stoimy? Krótko: co zrobione, co w toku, co czeka na mnie.
+3	podsumuj	Podsumuj w kilku punktach, co zostało zrobione, a co jeszcze nie.

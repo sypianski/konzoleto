@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Przekierowanie: menu fraz jest teraz zakładkami jednego menu (herdr-menu). Zostaje, żeby stare skróty i wywołania działały:
+#   herdr-frazoj komendy|prompty|pierwszy  ->  herdr-menu komendy|prompty|pierwszy
+exec "$(dirname "$(readlink -f "$0")")/herdr-menu" "${1:-komendy}"

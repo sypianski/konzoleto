@@ -1,0 +1,65 @@
+# sciagawka.tsv — ściągawka skrótów pada w Konsole na Decku: popup herdr-sciagawka (przytrzymane ≡ = F1; repo steamdeck:
+# decyzje PC-006, PC-008, PC-009 i wspolne/konstytucja-ui.md §2a–2c). Kolumny: sekcja<TAB>przycisk<TAB>opis<TAB>wiązania<TAB>licznik.
+#   sekcja    zakładka (L1/R1, kolejność jak w pliku); „podstawy” = pasek podstaw nad zakładkami (zawsze widoczny);
+#             „-” = wiersz ukryty, tylko do sprawdzenia pokrycia układu (rezerwy, sama ściągawka)
+#   przycisk  zapis przycisku (z prawej w wierszu); jest też kluczem licznika nauki
+#   opis      sama akcja, bez dopisków (z lewej w wierszu); zakładka mieści się bez przewijania, za długa dzieli się na strony
+#   wiązania  skąd to wiadomo, rozdzielone spacjami; sprawdza je test (tests/test_konzoleto.py, Sciagawka):
+#               ŹRÓDŁO.WEJŚCIE.AKTYWATOR[.AKORD]=KLAWISZE   wiązanie z gen_deck.py dokładnie z tymi klawiszami
+#                                                         (ŹRÓDŁO z „~modeshift” = warstwa; Ctrl/Alt/Shift zamiast LEFT_*)
+#               ŹRÓDŁO.WEJŚCIE.*                          wzorzec (fnmatch) bez sprawdzania klawiszy
+#               koło:ZESTAW                               zestaw zakładki „koło” w menu.tsv
+#               demon:NAZWA                               akcja demona z hidraw (poza Steam Input), np. rado
+#   licznik   nauka (PC-009): wzorce wpisów dziennika ~/.local/share/herdr-menu/usage.tsv, które są użyciem tego skrótu:
+#               @menu-b          wybór w menu pod B (menu = grupa = kategoria menu.tsv)
+#               MENU/GRUPA       fnmatch na „menu/grupa” (koło/prompty*, narzędzia/*, zdarzenie/nowe-okno — „zdarzenie” piszą
+#                                same skrypty przez konzoleto_dziennik / konzoleto_sciezki.dziennik)
+#               - albo pusto     bez licznika: klawisz idzie wprost do panelu albo do herdr, który użyć nie zapisuje
+# Test wymaga obu kierunków: każde wiązanie z wiersza istnieje w układzie, a każde wiązanie układu (poza atrapami Insert)
+# ma wiersz; każdy wzorzec licznika „zdarzenie/…” ma skrypt, który go pisze. Zmiana w gen_deck.py bez poprawki tej tabeli
+# = czerwony test. Własna kopia: ~/.config/konzoleto/sciagawka.tsv. Linia skrótów globalnych jest w samym popupie.
+podstawy	A	Enter	button_diamond.button_a.Full_Press=RETURN	-
+podstawy	B	Esc	button_diamond.button_b.Full_Press=ESCAPE	-
+podstawy	X	Backspace	button_diamond.button_x.Full_Press=BACKSPACE	-
+podstawy	D-pad	strzałki	dpad.dpad_north.Full_Press=UP_ARROW dpad.dpad_south.Full_Press=DOWN_ARROW dpad.dpad_west.Full_Press=LEFT_ARROW dpad.dpad_east.Full_Press=RIGHT_ARROW	-
+podstawy	≡	klawiatura	demon:frapo	-
+pisanie	Y	pierwszy prompt	button_diamond.button_y.Full_Press=F9	prompty/stuknięcie?Y
+pisanie	L1 + A	spacja	button_diamond.button_a.Chord.1=SPACE	-
+pisanie	L1 + B	?	button_diamond.button_b.Chord.1=Shift+FORWARD_SLASH	-
+pisanie	L1 + X	kasuj linię	button_diamond.button_x.Chord.1=Ctrl+U	-
+pisanie	L1 + Y	!	button_diamond.button_y.Chord.1=Shift+1	-
+pisanie	R1 + ↑	wklej	dpad.dpad_north.Chord.2=Ctrl+Shift+V	-
+pisanie	R1 + ← →	słowo w lewo · w prawo	dpad.dpad_west.Chord.2=Ctrl+LEFT_ARROW dpad.dpad_east.Chord.2=Ctrl+RIGHT_ARROW	-
+pisanie	R1 + X  ·  R2 + X	kasuj słowo	button_diamond.button_x.Chord.2=Alt+BACKSPACE button_diamond.button_x.Chord.6=Alt+BACKSPACE	-
+pisanie	View	dyktowanie (stuknij, mów, stuknij)	demon:frapo	-
+menu i koła	B trzymane	menu herdr	button_diamond.button_b.Long_Press=Ctrl+Alt+D	@menu-b
+menu i koła	prawa gałka	koło promptów	right_joystick.dpad_*.* koło:prompty	koło/prompty*
+menu i koła	lewa gałka	koło komend  ·  Y + gałka = praca  ·  X + gałka = sesja	joystick.dpad_*.* koło:komendy koło:praca koło:sesja	koło/komendy* koło/praca* koło/sesja*
+menu i koła	L3 trzymane  ·  R1 + ↓	menu narzędzia	joystick.click.Long_Press=Ctrl+Shift+F9 dpad.dpad_south.Chord.2=Ctrl+Alt+A	narzędzia/*
+menu i koła	R3	zadania z backlogu	right_joystick.click.Full_Press=F10	zdarzenie/zadania
+menu i koła	L1 + R3	tryb Claude Code	right_joystick~modeshift.click.Full_Press=Shift+TAB	-
+okna i projekty	A + →  ·  R5	nowe okno	dpad.dpad_east.Chord.10=F7 switch.button_back_right.Full_Press=F7	zdarzenie/nowe-okno
+okna i projekty	A + ↓	nowy panel	dpad.dpad_south.Chord.10=F2	zdarzenie/split_right
+okna i projekty	A + ←	otwórz projekt	dpad.dpad_west.Chord.10=F5	projekty/*
+okna i projekty	A + ↑	nowy projekt	dpad.dpad_north.Chord.10=F12	zdarzenie/new_project
+okna i projekty	X + →  ·  L5	zamknij okno	dpad.dpad_east.Chord.12=F6 switch.button_back_left.Full_Press=F6	zdarzenie/zamknij-okno
+okna i projekty	X + ↓	zamknij panel	dpad.dpad_south.Chord.12=F3	zdarzenie/close_pane
+okna i projekty	X + ←	zamknij projekt	dpad.dpad_west.Chord.12=F4	zdarzenie/close_workspace
+okna i projekty	R2 + ← →	poprzednie · następne okno	dpad~modeshift.dpad_west.Full_Press=Ctrl+Alt+E dpad~modeshift.dpad_east.Full_Press=Ctrl+Alt+R right_trigger.edge.Full_Press=mode_shift:dpad	-
+okna i projekty	R2 + ↑ ↓	poprzedni · następny projekt	dpad~modeshift.dpad_north.Full_Press=Ctrl+Alt+V dpad~modeshift.dpad_south.Full_Press=Ctrl+Alt+W	-
+okna i projekty	lewy trackpad	fokus panelu	left_trackpad.dpad_north.Full_Press=Ctrl+Alt+P left_trackpad.dpad_south.Full_Press=Ctrl+Alt+K left_trackpad.dpad_west.Full_Press=Ctrl+Alt+B left_trackpad.dpad_east.Full_Press=Ctrl+Alt+X	-
+okna i projekty	L4 · R4	poprzednia · następna aplikacja	demon:salto	-
+widok	L3  ·  R2 + L3	na sam dół	joystick.click.Full_Press=Ctrl+END joystick~modeshift.click.Full_Press=Ctrl+END	-
+widok	R2 + lewa ↑ ↓	przewijanie	demon:rado right_trigger.edge.Full_Press=mode_shift:joystick	-
+widok	R2 + lewa ← →	słowo w lewo · w prawo	joystick~modeshift.dpad_west.Full_Press=Ctrl+LEFT_ARROW joystick~modeshift.dpad_east.Full_Press=Ctrl+RIGHT_ARROW	-
+widok	R3 trzymane	ostatnia odpowiedź	right_joystick.click.Long_Press=Ctrl+Alt+J	zdarzenie/skok-odpowiedz
+widok	R2 stuknięcie	agent, który czeka	demon:rado	zdarzenie/agent-czeka
+widok	L1 + prawa ↑ ↓	czcionka większa · mniejsza	right_joystick~modeshift.dpad_north.Full_Press=Ctrl+EQUALS right_joystick~modeshift.dpad_south.Full_Press=Ctrl+DASH switch.left_bumper.Full_Press=mode_shift:right_joystick	-
+widok	L1 + prawa ← →	pasek boczny węższy · szerszy	right_joystick~modeshift.dpad_west.Full_Press=Ctrl+Shift+F1 right_joystick~modeshift.dpad_east.Full_Press=Ctrl+Shift+F2	zdarzenie/pasek-boczny
+widok	L1 · R1	grupa w menu	switch.left_bumper.Start_Press=Ctrl+Alt+F switch.right_bumper.Start_Press=Ctrl+Alt+O	-
+widok	prawy trackpad	mysz	right_trackpad.click.Full_Press=mouse_button:LEFT	-
+-	≡ trzymane	ta ściągawka (w stopce)	switch.button_escape.Long_Press=F1	-
+-	R1 + Y	rezerwa, nic nie robi	button_diamond.button_y.Chord.2=Ctrl+Alt+Y	-
+-	L1 + L3	rezerwa, nic nie robi	joystick.click.Chord.1=Ctrl+Alt+N	-
+-	R1 + L3	rezerwa, nic nie robi	joystick.click.Chord.2=Ctrl+Alt+U	-
+-	···	menu szybkiego dostępu Steama	switch.button_capture.Full_Press=system_key_1	-

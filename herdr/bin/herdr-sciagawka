@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Ściągawka skrótów pada w Konsole na Decku: pełnoekranowy popup herdr pod przytrzymanym ≡ (układ wysyła F1).
+Repo steamdeck: decyzje PC-006 (≡ przytrzymane), PC-008 (bez przewijania, zakładki grup), PC-009 (nauka skrótów);
+wspolne/konstytucja-ui.md §2a–2c. Jedyne miejsce ze skrótami: na ekranie nie ma legend.
+
+Użycie: herdr-sciagawka [--tekst [SZER [WYS]]] [--reset] [TABELA.tsv]
+  bez flag   popup na /dev/tty
+  --tekst    wypisz wszystkie zakładki jako klatki bez kolorów (oddzielone linią „\\f”), domyślnie 103 × 30
+  --reset    wyzeruj naukę (to samo co X dwa razy w popupie)
+Treść: herdr/sciagawka.tsv ($HERDR_SCIAGAWKA_TSV → ~/.config/konzoleto/ → <repo>/private/ → repo), sprawdzana testem względem gen_deck.py.
+Logika (nauka, zakładki, strony) jest w herdr/lib/sciagawka.py; tu tylko rysowanie i klawisze.
+
+Ekran: wariant wybrany przez usera (24–25 XI 2026). Karta na środku
+(popup herdr 80 % × 88 %, odstępstwo od §2b pkt 2 z wyboru usera). Nagłówek „ŚCIĄGAWKA PADA · GRUPA” z „‹ L1 n z m R1 ›”;
+otwiera się na zakładce pasującej do panelu (agent → pisanie, przewinięty → widok, powłoka → okna i projekty) ze znacznikiem
+„◆ powłoka w panelu” (albo „Claude Code w panelu”, „panel przewinięty”). Pasek podstaw: plakietka przycisku, potem akcja. Wiersz: przycisk szary w kolumnie z lewej (tylko
+pierwszy z kilku), cztery kropki nauki, akcja pogrubiona; co drugi wiersz na lekkim pasie. Opanowane (5+ użyć) na osobnej,
+ostatniej zakładce. Za długa grupa: dwie kolumny, potem strony „1/2”. Stopka: linia globalna (§2 pkt 3; dyktowanie View
+także w Konsole) i podpowiedź z lewej, stan nauki w ramce z prawej (gdy brak miejsca: trzecia linia). Kolory za motywem terminala.
+Klawisze: F1 (drugie przytrzymanie ≡), B (Esc), A (Enter), q, ctrl+alt+d zamykają; X dwa razy = reset nauki.
+F1 w ciągu SETTLE od otwarcia i F1 szybciej niż REPEAT po poprzednim to wciąż to samo przytrzymanie ≡ (autopowtarzanie).
+Silnik: dw/clip/pad i klawisze ctrl+alt (L1/R1 = ctrl+alt+f/o) z herdr-tabmenu, jak w herdr-zadania.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
+import sciagawka as S  # noqa: E402
+
+TABMENU = os.path.join(os.path.dirname(os.path.realpath(__file__)), "herdr-tabmenu")
+LANG = konzoleto_sciezki.jezyk()      # pl | en: KONZOLETO_LANG → ~/.config/konzoleto/lang → LANG (jak wspolne/jezyk.sh)
+TXT = konzoleto_sciezki.Teksty({       # teksty interfejsu: (po polsku, in English); opisy skrótów są w sciagawka.en.tsv
+    "globalne": ("≡ przytrzymane ściągawka · View dyktuj · L4 + R4 uwaga głosowa",
+                 "≡ held cheat sheet · View dictate · L4 + R4 voice note"),
+    "podpowiedz": ("L1 R1 albo ← → zakładka · ≡ przytrzymane, B albo A zamyka",
+                   "L1 R1 or ← → tab · ≡ held, B or A closes"),
+    "pozycja": ("‹ L1  %d z %d  R1 ›", "‹ L1  %d of %d  R1 ›"),
+    "tytul": ("ŚCIĄGAWKA PADA · ", "PAD CHEAT SHEET · "),
+    "reset_pytanie": ("X jeszcze raz: wyzeruj naukę · inny przycisk: zostaw", "X again: reset learning · any other button: keep"),
+    "nauka": ("Nauka", "Learning"),
+    "nauka_stan": ("%d opanowane · %d w nauce", "%d mastered · %d in progress"),
+    "reset_hint": ("X X: od nowa", "X X: start over"),
+    "brak": ("Brak ściągawki: %s", "No cheat sheet: %s"),
+    "wyzerowana": ("Nauka wyzerowana.", "Learning reset."),
+    "zapis_blad": ("Nie udało się zapisać %s", "Could not write %s"),
+}, LANG)
+GLOBALNE, PODPOWIEDZ = TXT["globalne"], TXT["podpowiedz"]
+SEKCJE = {}          # nazwy zakładek po angielsku (z sciagawka.en.tsv); puste = polskie
+BLOK = 78            # najszerszy blok nagłówka i wierszy; szerszy ekran zostawia margines z prawej
+SETTLE, REPEAT = 0.5, 0.25
+RESET_S = 4.0        # tyle sekund czeka drugie X (potwierdzenie resetu)
+F1 = ("\x1bOP", "\x1b[11~", "\x1b[1P", "\x1b[P", "\x1b[1;1P")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# kolory motywu tokyo-night (ciemny) i tokyo-night-day (jasny), jak w herdr; tło rozpoznaje zapytanie OSC 11
+MOTYW = {"ciemny": {"fg": (192, 202, 245), "bg": (26, 27, 38), "ok": (158, 206, 106), "cy": (125, 207, 255), "ye": (224, 175, 104)},
+         "jasny": {"fg": (55, 96, 191), "bg": (225, 226, 231), "ok": (88, 117, 57), "cy": (0, 113, 151), "ye": (140, 108, 62)}}
+PRZYGASZONE = 0.62   # szary: tyle koloru tekstu na tle (konstytucja §1 pkt 6: nie ciemniej niż 58 %)
+PLAKIETKA = 0.18     # tło plakietki przycisku w pasku podstaw
+PAS = 0.07           # tło co drugiego wiersza
+
+
+def load_tabmenu():
+    loader = importlib.machinery.SourceFileLoader("herdr_tabmenu", TABMENU)
+    spec = importlib.util.spec_from_loader("herdr_tabmenu", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+T = load_tabmenu()
+dw, clip, pad = T.dw, T.clip, T.pad
+
+
+def mix(a, b, p):
+    return tuple(round(x + (y - x) * p) for x, y in zip(a, b))
+
+
+def fg(c):
+    return "\x1b[38;2;%d;%d;%dm" % c
+
+
+def bgc(c):
+    return "\x1b[48;2;%d;%d;%dm" % c
+
+
+def kolory(motyw):
+    m = MOTYW[motyw]
+    return {"ok": fg(m["ok"]), "cy": fg(m["cy"]), "ye": fg(m["ye"]), "szary": fg(mix(m["bg"], m["fg"], PRZYGASZONE)),
+            "plakietka": bgc(mix(m["bg"], m["fg"], PLAKIETKA)), "pas": bgc(mix(m["bg"], m["fg"], PAS))}
+
+
+R = "\x1b[0m"
+
+
+def kropki(n, licz, K):
+    """Cztery kropki nauki (wybór usera: „kropki”): ● użycia 1–4, ○ brakujące; bez licznika — puste pole."""
+    if not licz:
+        return "     "
+    k = min(4, S.stopien(n))
+    return K["ok"] + "●" * k + R + K["szary"] + "○" * (4 - k) + R + " "
+
+
+def wrap_hint(text, width):
+    """Footer text split at its " · " separators into lines of at most `width` columns, so a narrow popup (next to the
+    sidebar) shows every key instead of cutting the line; a single part longer than that is clipped."""
+    lines, cur = [], ""
+    for part in text.split(" · "):
+        joined = cur + " · " + part if cur else part
+        if cur and dw(joined) > width:
+            lines.append(cur)
+            cur = part
+        else:
+            cur = joined
+    return [clip(line, width) for line in lines + [cur]]
+
+
+def stopka(pytanie, op, wn, W, K):
+    """Linie stopki: z lewej linia globalna i podpowiedź (albo pytanie o reset), z prawej ramka nauki; za wąsko — nauka
+    w osobnej linii, a linia globalna i podpowiedź zawijane (wrap_hint). Liczba linii = linie_stopki(W)."""
+    hint = wrap_hint(PODPOWIEDZ, W - 1)
+    lewe = wrap_hint(GLOBALNE, W - 1) + (
+        [K["ye"] + "\x1b[1m" + clip(TXT["reset_pytanie"], W - 1) + R] + [""] * (len(hint) - 1) if pytanie
+        else [K["szary"] + line + R for line in hint])
+    et = TXT["nauka"]
+    prawe = ["%s %s" % (et, TXT["nauka_stan"] % (op, wn)), TXT["reset_hint"]]
+    lw = max(dw(GLOBALNE), dw(PODPOWIEDZ))
+    if lw + 4 + 2 + max(dw(x) for x in prawe) <= W:
+        out = []
+        for i, (l, p) in enumerate(zip(lewe, prawe)):
+            tekst = (K["ok"] + "\x1b[1m" + et + R + p[len(et):]) if i == 0 else K["szary"] + p + R
+            out.append(l + " " * (lw + 4 - dw(ANSI.sub("", l))) + K["ok"] + "▌" + R + " " + tekst)
+        return out
+    t = clip("%s %s · %s" % (et, TXT["nauka_stan"] % (op, wn), TXT["reset_hint"]), W - 1)
+    return lewe + [K["ok"] + "\x1b[1m" + t[:len(et)] + R + t[len(et):]]
+
+
+def frame(zak, cur, podst, W, H, motyw="ciemny", pytanie=False, kw=12, nauka=(0, 0), znacznik=None):
+    """Klatka bieżącej zakładki: lista linii (z kodami ANSI), dokładnie H linii. `znacznik` = (indeks zakładki, powód):
+    „◆ powód” przy tytule zakładki, na której ściągawka się otworzyła."""
+    K = kolory(motyw)
+    z = zak[cur]
+    bw = max(20, min(BLOK, W - 2))
+    # nagłówek: tytuł z lewej, położenie z prawej
+    tyt = TXT["tytul"] + S.nazwa_zakladki(z["nazwa"], SEKCJE, LANG).upper() + (" %d/%d" % (z["strona"], z["stron"]) if z["stron"] > 1 else "")
+    poz = TXT["pozycja"] % (cur + 1, len(zak))
+    zn = ("  ◆ " + znacznik[1]) if znacznik and znacznik[0] == cur else ""
+    tyt = clip(tyt, max(8, bw - dw(poz) - 4))
+    zn = clip(zn, max(0, bw - dw(poz) - dw(tyt) - 3)) if zn else ""
+    luka = max(1, bw - dw(tyt) - dw(zn) - dw(poz))
+    lines = ["  " + K["cy"] + "\x1b[1m" + tyt + R + K["ye"] + zn + R + " " * luka + K["szary"] + poz + R]
+    # pasek podstaw: plakietka przycisku, potem akcja
+    pasek, szer = " ", 1
+    for o, p in podst:
+        kawalek = " %s %s  " % (p, o)
+        if szer + dw(kawalek) > W:
+            break
+        pasek += K["plakietka"] + "\x1b[1m " + p + " " + R + " " + o + "  "
+        szer += dw(kawalek)
+    lines.append(pasek)
+    lines.append(K["szary"] + "─" * W + R)
+
+    stop = stopka(pytanie, nauka[0], nauka[1], W, K)
+    wys = H - 4 - len(stop)
+    kol = z["kolumny"]
+    cw = (bw - 2) if kol == 1 else (W - 2 - 4) // 2
+    kwe = min(kw, max(6, cw // 3))
+
+    def wiersz(item, idx):
+        rodz, r = item
+        if rodz == "":
+            return " " * cw
+        if rodz == "g":
+            return K["szary"] + "\x1b[1m" + pad(clip(r, cw), cw) + R
+        opis, przycisk, n, licz = r
+        opan = z["nazwa"].startswith(S.OPANOWANE)
+        klucz = pad(clip(S.pierwszy_przycisk(przycisk), kwe), kwe)
+        o = clip(opis, max(4, cw - kwe - 6))
+        tlo = K["pas"] if idx % 2 else ""
+        if opan:
+            tekst = K["szary"] + klucz + "      " + o
+        else:
+            tekst = K["szary"] + klucz + R + tlo + " " + kropki(n, licz, K) + tlo + "\x1b[1m" + o
+        return tlo + tekst + " " * max(0, cw - kwe - 6 - dw(o)) + R
+
+    kolumny = [z["pozycje"][:wys], z["pozycje"][wys:]] if kol == 2 else [z["pozycje"]]
+    rendery = []
+    for kolumna in kolumny:
+        idx, out = 0, []
+        for item in kolumna:
+            out.append(wiersz(item, idx))
+            idx = idx + 1 if item[0] == "w" else 0
+        rendery.append(out)
+    for i in range(wys):
+        lin = "  " + (rendery[0][i] if i < len(rendery[0]) else "")
+        if kol == 2 and i < len(rendery[1]):
+            lin += " " * (2 + cw + 4 - dw(ANSI.sub("", lin))) + rendery[1][i]
+        lines.append(lin)
+    lines.append("")
+    lines += stop
+    return lines[:H]
+
+
+def events(s):
+    """Zdarzenia: close, f1, prev, next, x."""
+    ev = []
+    s = re.sub(r"\x1b\[<\d+;\d+;\d+[Mm]", "", s)
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c != "\x1b":
+            i += 1
+            ev.append("close" if c in "\r\nqQ\x03" else "x" if c in "\x7f\x08" else
+                      "next" if c == "\t" else {"h": "prev", "l": "next"}.get(c, ""))
+            continue
+        if i + 1 >= len(s) or s[i + 1] == "\x1b":
+            ev.append("close")
+            i += 2
+            continue
+        f1 = next((k for k in F1 if s.startswith(k, i)), None)
+        if f1:
+            ev.append("f1")
+            i += len(f1)
+            continue
+        if s[i + 1] in "[O":
+            j = i + 2
+            while j < len(s) and not ("@" <= s[j] <= "~"):
+                j += 1
+            seq = s[i:j + 1]
+            i = j + 1
+            ev.append({"\x1b[C": "next", "\x1bOC": "next", "\x1b[D": "prev", "\x1bOD": "prev", "\x1b[Z": "prev",
+                       "\x1b[20;6~": "close"}.get(seq, ""))
+            continue
+        n = s[i + 1]
+        i += 2
+        if "\x01" <= n <= "\x1a":
+            e = T.ctrl_alt(chr(ord(n) + 96))       # ctrl+alt+litera: L1/R1 (f/o), karty/projekty (e/r/v/w), menu (d/a/t/l)
+            ev.append({"tabprev": "prev", "left": "prev", "tabnext": "next", "right": "next", "abort": "close"}.get(e, ""))
+    return [e for e in ev if e]
+
+
+def linie_stopki(W):
+    if max(dw(GLOBALNE), dw(PODPOWIEDZ)) + 4 + 2 + dw("%s %s" % (TXT["nauka"], TXT["nauka_stan"] % (99, 99))) <= W:
+        return 2
+    return len(wrap_hint(GLOBALNE, W - 1)) + len(wrap_hint(PODPOWIEDZ, W - 1)) + 1
+
+
+def uklad(wiersze, u, W, H):
+    """(zakładki, szerokość kolumny przycisków, (opanowanych, w nauce)) dla ekranu W × H."""
+    kw = max([dw(S.pierwszy_przycisk(w.przycisk)) for w in wiersze if w.sekcja not in (S.PODSTAWY, S.UKRYTE)] or [8])
+    wys = H - 4 - linie_stopki(W)
+    dwie = (W - 6) // 2 >= kw + 6 + 22
+    return S.zakladki(wiersze, u, wys, dwie_kolumny=dwie), kw, S.nauka(wiersze, u)
+
+
+def panel():
+    """Bieżący panel herdr (.result.pane z `herdr pane current`) albo None; popup dostaje HERDR_ACTIVE_PANE_ID."""
+    pane = os.environ.get("HERDR_ACTIVE_PANE_ID") or os.environ.get("HERDR_PANE_ID")
+    if not pane:
+        return None
+    herdr = os.environ.get("HERDR_BIN_PATH") or os.path.expanduser("~/.local/bin/herdr")
+    try:
+        r = subprocess.run([herdr, "pane", "current", "--pane", pane], capture_output=True, text=True, timeout=0.8)
+        return json.loads(r.stdout).get("result", {}).get("pane")
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return None
+
+
+def sciezka_en(path):
+    """Angielska ściągawka: $HERDR_SCIAGAWKA_EN_TSV → <tabela>.en.tsv obok podanej → ~/.config/konzoleto/ → <repo>/private/ → repo; brak = None."""
+    if os.environ.get("HERDR_SCIAGAWKA_EN_TSV"):
+        return os.environ["HERDR_SCIAGAWKA_EN_TSV"]
+    obok = re.sub(r"(\.tsv)?$", ".en.tsv", path, count=1)
+    return next((p for p in (obok, konzoleto_sciezki.plik("sciagawka.en.tsv")) if os.path.isfile(p)), None)
+
+
+def dane(path):
+    global SEKCJE
+    wiersze = S.wczytaj(path)
+    if LANG == "en":      # opisy (i zapis przycisku z polskimi słowami) po angielsku; klucze zakładek i liczniki zostają
+        tl, SEKCJE = S.tlumaczenia(sciezka_en(path))
+        wiersze = S.przetlumacz(wiersze, tl)
+    usage = konzoleto_sciezki.usage_tsv()
+    stan = S.plik_stanu(usage)
+    try:
+        kat = S.kategorie_menu(konzoleto_sciezki.menu_list())
+    except OSError:
+        kat = set()
+
+    def uzycia():
+        return S.policz(wiersze, S.zdarzenia(usage), S.od_kiedy(stan), kat)
+    return wiersze, uzycia, stan
+
+
+def zapytaj_tlo(fd):
+    """Jasne czy ciemne tło terminala (OSC 11); bez odpowiedzi w 0,15 s — ciemne (Konsole na Decku, TokyoNight)."""
+    os.write(fd, b"\x1b]11;?\x07")
+    buf, koniec = b"", time.time() + 0.15
+    while time.time() < koniec and select.select([fd], [], [], max(0, koniec - time.time()))[0]:
+        buf += os.read(fd, 256)
+        if b"\x07" in buf or b"\x1b\\" in buf:
+            break
+    m = re.search(rb"rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)", buf)
+    if not m:
+        return "ciemny"
+    r, g, b = (int(x[:2], 16) for x in m.groups())
+    return "jasny" if 0.299 * r + 0.587 * g + 0.114 * b > 128 else "ciemny"
+
+
+def main(argv):
+    args = argv[1:]
+    tekst = None
+    reset = "--reset" in args
+    args = [a for a in args if a != "--reset"]
+    if args and args[0] == "--tekst":
+        args.pop(0)
+        nums = []
+        while args and args[0].isdigit() and len(nums) < 2:
+            nums.append(int(args.pop(0)))
+        tekst = (nums + [103, 30][len(nums):])[:2]
+    path = args[0] if args else konzoleto_sciezki.plik("sciagawka.tsv", "HERDR_SCIAGAWKA_TSV")
+    try:
+        wiersze, uzycia, stan = dane(path)
+    except OSError as e:
+        print(TXT["brak"] % e, file=sys.stderr)
+        if tekst is None and not reset:
+            time.sleep(2)
+        return 1
+    if reset:
+        ok = S.wyzeruj(stan)
+        print(TXT["wyzerowana"] if ok else TXT["zapis_blad"] % stan)
+        return 0 if ok else 1
+    podst = S.podstawy(wiersze)
+    if tekst:
+        W, H = tekst
+        zak, kw, nauka = uklad(wiersze, uzycia(), W, H)
+        klatki = ["\n".join(ANSI.sub("", ln).rstrip() for ln in frame(zak, i, podst, W, H, kw=kw, nauka=nauka))
+                  for i in range(len(zak))]
+        print("\n\f\n".join(klatki))
+        return 0
+
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(t):
+        os.write(fd, t.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[0m\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    start = time.time()
+    motyw = os.environ.get("HERDR_SCIAGAWKA_MOTYW") or zapytaj_tlo(fd)
+    out("\x1b[?1049h\x1b[?25l")
+    u = uzycia()
+    cur, last_f1, pytanie = 0, start, 0.0
+    W, H = os.get_terminal_size(fd)
+    zak, _kw, _n = uklad(wiersze, u, W, H)
+    nazwa, powod = S.zakladka_dla_panelu(panel(), {z["nazwa"] for z in zak})
+    znacznik = None
+    if nazwa:
+        cur = next(i for i, z in enumerate(zak) if z["nazwa"] == nazwa)
+        znacznik = (cur, S.powod(powod, LANG))
+    try:
+        while True:
+            W, H = os.get_terminal_size(fd)
+            zak, kw, nauka = uklad(wiersze, u, W, H)
+            cur %= len(zak)
+            if pytanie and time.time() - pytanie > RESET_S:
+                pytanie = 0.0
+            out("\x1b[H\x1b[2J" + "\r\n".join(frame(zak, cur, podst, W, H, motyw, bool(pytanie), kw, nauka, znacznik)))
+            if not select.select([fd], [], [], 0.5)[0]:
+                continue
+            data = os.read(fd, 256)
+            if data == b"\x1b" and select.select([fd], [], [], 0.04)[0]:
+                data += os.read(fd, 256)
+            for e in events(data.decode("utf-8", "ignore")):
+                now = time.time()
+                if e == "f1":
+                    if now - start < SETTLE or now - last_f1 < REPEAT:
+                        last_f1 = now
+                        continue
+                    return 0
+                if e == "close":
+                    return 0
+                if e == "x":
+                    if pytanie:
+                        S.wyzeruj(stan)
+                        u, pytanie = uzycia(), 0.0
+                    else:
+                        pytanie = now
+                    continue
+                pytanie = 0.0
+                cur = (cur + (1 if e == "next" else -1)) % len(zak)
+    finally:
+        restore()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

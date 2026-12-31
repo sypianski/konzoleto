@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Koło szybkich akcji w popupie herdr: herdr-kolo LISTA → „zestaw<TAB>etykieta<TAB>akcja” na stdout, kod 1 = bez wyboru.
+
+Pola = wiersze zakładki „koło" w liście (herdr/menu.tsv); kolumna grupy to zestaw, a każdy zestaw to max 8 pól:
+malutka siatka 3×3 z pustym środkiem, od góry zgodnie z ruchem wskazówek zegara (↑ ↗ → ↘ ↓ ↙ ← ↖). L1/R1 (ctrl+alt+f/o)
+przełączają zestawy w kółko, nazwa bieżącego stoi nad siatką. Każda akcja to jeden znak (glif = pierwszy jednoznakowy wyraz
+etykiety, bez niego pierwsza litera), bez ramek; pod siatką wyśrodkowany podpis wskazanej akcji (dłuższy w dwóch wierszach).
+Ikony to zawsze emoji (wyraz „glif/emoji” na początku etykiety; bez części po ukośniku pole pokazuje sam glif). Od 2026-11-25
+nie ma drugiego widoku glifów ani przełączania Y/e. Emoji zajmują 2 komórki, więc pole ma 4 kolumny.
+Prawdziwa grafika (protokół kitty) nie dochodzi z popupu herdr do Konsole, a koło Steam Input (radial_menu) jest nad Konsole
+niewidoczne, bo nakładka Steama podpina się pod OpenGL/Vulkan, a Konsole rysuje bez nich (TASK-16).
+Dwa koła (od 2026-11-04): prawa gałka = zestaw „prompty”, lewa = „komendy” (herdr-kolo LISTA kierunek ZESTAW); z nazwą zestawu
+koło pokazuje tylko jego, bez przełączania L1/R1. Bez nazwy (R3 bez kierunku) krąży po wszystkich zestawach z listy.
+Obsługa jak w menu kontekstowym, bez myszy: wychylenie gałki otwiera koło z zaznaczonym kierunkiem (herdr-kolo LISTA n/e/s/w),
+gałka trzymana dalej zmienia zaznaczenie (skos = dwa kierunki), puszczona je zostawia; stuknięcie R3 (ctrl+F10) otwiera bez kierunku,
+strzałki (D-pad) przesuwają je po siatce, Enter (A) albo ponowne R3 zatwierdza; Esc, q, stuknięcie B (= Esc)
+(ctrl+shift+f9) zamykają. Rysuje na /dev/tty (stdout zostaje na wynik). HERDR_KOLO_LOG=plik zapisuje surowe wejście.
+Warianty (od 2026-11-18): X (Backspace) i Y (F9) wybierają inną akcję TEJ SAMEJ komórki; ich pola to wiersze zestawów
+„NAZWA+X” i „NAZWA+Y” w zakładce „koło” (menu.tsv). Zaznaczenie zostaje po puszczeniu gałki, więc działa to także na prawej
+gałce (kciuk po puszczeniu jest wolny).
+"""
+import os
+import re
+import select
+import signal
+import sys
+import termios
+import textwrap
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402  (herdr/lib: gdzie leży menu.tsv)
+
+MAX = 8             # siatka 3×3 bez środka, wycinki co 45°
+# pola od góry zgodnie z ruchem wskazówek zegara: (kolumna, wiersz) względem środka
+GRID = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
+ARROWS = {"\x1b[A": (0, -1), "\x1b[B": (0, 1), "\x1b[C": (1, 0), "\x1b[D": (-1, 0),
+          "\x1bOA": (0, -1), "\x1bOB": (0, 1), "\x1bOC": (1, 0), "\x1bOD": (-1, 0)}
+ARROW = re.compile(r"\x1b[\[O][ABCD]")
+SELECT_KEYS = ("\x1b[21;5~",)          # ctrl+F10 (stuknięcie R3) = wybierz
+PREV_SET = ("\x1b\x06", "\x1b[Z", "[")   # L1 (ctrl+alt+f), Shift+Tab, [ = poprzedni zestaw
+NEXT_SET = ("\x1b\x0f", "\t", "]")       # R1 (ctrl+alt+o), Tab, ] = następny zestaw
+VARIANT_KEYS = {"x": ("\x7f", "\x08"), "y": ("\x1b[20~",)}   # X (Backspace), Y (F9): wariant komórki („NAZWA+X” / „NAZWA+Y”)
+ABORT_KEYS = ("\x1b[20;6~", "\x1b\x0c", "\x1b\x1b")  # ctrl+shift+f9 (L3, ponowne wciśnięcie), ctrl+alt+l (pełne dociśnięcie R2), podwójny Esc
+SETTLE = 0.3         # s po otwarciu: zatwierdzenie jeszcze nie działa (resztki naciśnięcia, które otworzyło koło)
+SETTLE_STICK = 0.15  # s: puszczenie skosu przychodzi po jednej osi; tyle czekamy, czy druga oś też wróci na środek
+REPEAT = 0.2         # s: ctrl+F10 szybciej po poprzednim = autopowtarzanie trzymanego klawisza, nie nowe naciśnięcie
+# gałki (konsole-deck). Prawa (modyfikator 5 = Ctrl): Ctrl+F1…F4 = wychylenie ↑ → ↓ ←, Ctrl+F5…F8 = puszczenie tego kierunku.
+# Lewa (modyfikator 6 = Ctrl+Shift): Ctrl+Shift+F3…F6 = wychylenie, Ctrl+Shift+F7, F8, F11, F12 = puszczenie (Konsole zajmuje
+# Ctrl+Shift+F1/F2/F10). herdr koduje F1…F4 jako ESC[1;mP…S albo ESC[11…14;m~ (F3 zawsze jako 13~: ESC[1;5R wygląda jak odpowiedź
+# o pozycji kursora), F5…F12 jako 15/17/18/19/20/21/23/24~. Otwarte koło słucha obu gałek.
+# Modyfikator 4 (Alt+Shift) to lewa gałka z akordem (od 2026-11-25): Y trzymane = koło „praca” (F1…F4), X trzymane = „sesja” (F5…F8).
+# Akord daje tylko wychylenie (Full_Press), puszczenie idzie zwykłym Ctrl+Shift+F7/F8/F11/F12; żeby koło dało się „kręcić” gałką jak
+# koło komend, każde z tych klawiszy to też wychylenie kierunku (n e s w), a nie sama literka otwierająca popup.
+STICK = re.compile(r"\x1b(?:\[1;|O)([456])([PQRS])|\x1b\[(1[1-9]|2[34]);([456])~")
+PRESS = {"5": dict(zip("PQRS", "nesw")) | dict(zip(("11", "12", "13", "14"), "nesw")),
+         "6": dict(zip("RS", "ne")) | dict(zip(("13", "14", "15", "17"), "nesw")),
+         "4": dict(zip("PQRS", "nesw")) | dict(zip(("11", "12", "13", "14"), "nesw")) | dict(zip(("15", "17", "18", "19"), "nesw"))}
+RELEASE = {"5": dict(zip(("15", "17", "18", "19"), "nesw")),
+           "6": dict(zip(("18", "19", "23", "24"), "nesw")),
+           "4": {}}
+
+
+def stick_events(s):
+    """[("p"|"r", kierunek n/e/s/w), …] z klawiszy gałek w tekście z terminala (wychylenie / puszczenie)."""
+    out = []
+    for m in STICK.finditer(s):
+        mod, token = (m[1], m[2]) if m[1] else (m[4], m[3])
+        if token in PRESS[mod]:
+            out.append(("p", PRESS[mod][token]))
+        elif token in RELEASE[mod]:
+            out.append(("r", RELEASE[mod][token]))
+    return out
+
+
+# kolory terminala (herdr z theme.auto_switch idzie za jasnym/ciemnym tłem Konsole, więc ramka popupu też)
+BASE = "\x1b[0m"
+ON = "\x1b[0;1;7m"                                    # wskazane pole zestawu bez akcentu: odwrócone kolory
+# Akcent zestawu (od 2026-11-25): kolor nazwy i delikatne tło wskazanego pola, żeby odróżnić koła bez czytania nazwy.
+# Dwie palety, bo herdr przełącza tokyo-night ↔ tokyo-night-day za tłem Konsole: jasne kolory z ciemnej palety na jasnym tle
+# były wyblakłe. Tło rozpoznaje zapytanie OSC 11 (jak herdr-sciagawka); odpowiedź przychodzi w pętli wejścia, a do tego czasu
+# koło rysuje się w motywie z poprzedniego otwarcia (THEME_FILE), więc zwykle bez mignięcia.
+def _rgb(fg, bg=None):
+    return "\x1b[1;38;2;%d;%d;%dm" % fg + ("\x1b[48;2;%d;%d;%dm" % bg if bg else "")
+
+
+# Interface texts in both languages (konzoleto_sciezki.Teksty). The set name above the grid is translated for display only
+# (konzoleto_sciezki.kategoria): the name in the menu list stays the key for the pad bindings, ACCENT and the usage log.
+TXT = konzoleto_sciezki.Teksty({
+    "send": ("A wyślij · B zamknij", "A send · B close"),
+    "send_variants": ("A wyślij · X/Y wariant", "A send · X/Y variant"),
+    "close": ("B zamknij", "B close"),
+    "no_rows": ("Brak wierszy zakładki „koło”%s w %s", "No rows of the \"koło\" tab%s in %s"),
+    "only_set": (" (zestaw „%s”)", " (set \"%s\")"),
+})
+
+ACCENT = {   # motyw → zestaw → (nazwa nad siatką, wskazane pole)
+    "ciemny": {"prompty": (_rgb((122, 162, 247)), _rgb((255, 255, 255), (40, 52, 87))),
+               "komendy": (_rgb((255, 158, 100)), _rgb((255, 255, 255), (92, 58, 30))),
+               "praca": (_rgb((158, 206, 106)), _rgb((255, 255, 255), (44, 72, 40))),
+               "sesja": (_rgb((187, 154, 247)), _rgb((255, 255, 255), (70, 50, 110)))},
+    "jasny": {"prompty": (_rgb((46, 125, 233)), _rgb((30, 60, 140), (196, 210, 245))),
+              "komendy": (_rgb((177, 92, 0)), _rgb((110, 55, 0), (245, 222, 190))),
+              "praca": (_rgb((72, 110, 40)), _rgb((40, 75, 20), (214, 234, 198))),
+              "sesja": (_rgb((152, 84, 241)), _rgb((80, 35, 150), (228, 215, 250)))},
+}
+THEME_FILE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "herdr-kolo", "motyw")
+OSC11 = re.compile(r"\x1b\]11;rgb:([0-9a-fA-F]+)/([0-9a-fA-F]+)/([0-9a-fA-F]+)(?:\x07|\x1b\\)")
+DIM = "\x1b[0;2m"
+# znaczki przycisków pod siatką: odwrócone tło w innym kolorze na każdy (A zielony, X turkusowy, Y żółty), żeby litera
+# nie wyglądała na część polecenia; podpis obok zwykłym pogrubieniem
+# (paleta tokyo-night / tokyo-night-day, od 2026-11-25: w dziennym motywie jasne kolorowe tło i ciemna litera, bo pełne
+# ANSI-owe tła raziły na jasnym tle)
+BADGES = {
+    "ciemny": {"A": "\x1b[0;1;38;2;26;27;38;48;2;158;206;106m", "X": "\x1b[0;1;38;2;26;27;38;48;2;125;207;255m",
+               "Y": "\x1b[0;1;38;2;26;27;38;48;2;224;175;104m"},
+    "jasny": {"A": "\x1b[0;1;38;2;56;85;30;48;2;214;232;196m", "X": "\x1b[0;1;38;2;0;85;115;48;2;198;228;240m",
+              "Y": "\x1b[0;1;38;2;110;80;30;48;2;243;228;196m"},
+}
+
+
+def load(path):
+    """([(zestaw, [pole albo None, …]), …], {zestaw: {"x": [pola], "y": [pola]}}); pole = (glif, emoji, etykieta, akcja),
+    „-” = puste pole. Wiersze zestawów „NAZWA+X” i „NAZWA+Y” to warianty zestawu NAZWA (X / Y wybiera je w tej samej komórce)."""
+    sets, layers = {}, {}
+    for line in open(path, encoding="utf-8"):
+        p = line.rstrip("\n").split("\t")
+        if not line.startswith("koło\t") or len(p) < 3:
+            continue
+        name = p[1].strip() or "koło"
+        base, plus, variant = name.rpartition("+")
+        if plus and base and variant.lower() in ("x", "y"):
+            cells = layers.setdefault(base, {}).setdefault(variant.lower(), [])
+        else:
+            cells = sets.setdefault(name, [])
+        text = p[2].strip()
+        if text == "-":
+            cells.append(None)
+            continue
+        token, _, label = text.partition(" ")
+        glyph, _, emoji = token.partition("/")
+        if len(glyph) != 1 or not label:             # bez glifu na początku: pierwsza litera etykiety
+            glyph, emoji, label = text[:1].upper(), "", text
+        cells.append((glyph, emoji or glyph, label.strip(),
+                      p[3].strip() if len(p) > 3 and p[3].strip() else label.strip()))
+    return ([(name, cells[:MAX]) for name, cells in sets.items() if any(cells[:MAX])],
+            {n: {v: c[:MAX] for v, c in vs.items() if any(c[:MAX])} for n, vs in layers.items()})
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else konzoleto_sciezki.menu_list()
+    start = sys.argv[2] if len(sys.argv) > 2 else ""      # kierunek wychylenia, które otworzyło koło (n e s w)
+    only = sys.argv[3] if len(sys.argv) > 3 else ""       # nazwa zestawu: tylko on, bez przełączania L1/R1
+    sets, layers = load(path)
+    if only:
+        sets = [s for s in sets if s[0] == only]
+    if not sets:
+        print(TXT["no_rows"] % (TXT["only_set"] % only if only else "", path), file=sys.stderr)
+        return 1
+    k = 0                # bieżący zestaw (zawsze od pierwszego: ten sam ruch gałki = ta sama akcja)
+    log = open(os.environ["HERDR_KOLO_LOG"], "a") if os.environ.get("HERDR_KOLO_LOG") else None
+    if log:
+        log.write("%.3f start %r\n" % (time.time(), start))
+        log.flush()
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+    try:
+        theme = open(THEME_FILE).read().strip()
+    except OSError:
+        theme = "ciemny"
+    theme = theme if theme in ACCENT else "ciemny"
+
+    def out(t):
+        os.write(fd, t.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[0m\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(1)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l\x1b]11;?\x07")          # ekran zastępczy, bez kursora; pytanie o kolor tła (OSC 11)
+
+    pos = (0, 0)         # wskazanie na siatce (kolumna, wiersz) względem środka; środek = nic
+    cur = None
+    held = set(start) & set("nesw")   # kierunki gałki trzymane teraz (wychylenie → dodaj, puszczenie → usuń)
+    settle = 0.0                      # >0: po puszczeniu jednej osi czekamy do tej chwili, zanim zaznaczenie zejdzie ze skosu
+
+    def cell(p):
+        """indeks pola pod wskazaniem p w bieżącym zestawie albo None (środek, puste pole, brak pola)"""
+        cells = sets[k][1]
+        i = GRID.index(p) if p in GRID else None
+        return i if i is not None and i < len(cells) and cells[i] else None
+
+    def variant(v):
+        """pole wariantu v („x” / „y”) w komórce pod wskazaniem albo None"""
+        cells = layers.get(sets[k][0], {}).get(v) or []
+        return cells[cur] if cur is not None and cur < len(cells) else None
+
+    def from_stick():
+        nonlocal pos, cur
+        if held:                      # puszczona gałka zostawia ostatnie zaznaczenie (A wysyła, B zamyka)
+            pos = (("e" in held) - ("w" in held), ("s" in held) - ("n" in held))
+            cur = cell(pos)
+
+    from_stick()
+
+    def geometry():
+        try:
+            w, h = os.get_terminal_size(fd)
+        except OSError:
+            w, h = 80, 24
+        return w, h, (w + 1) / 2, (h + 1) / 2
+
+    def centered(row, text, style, w, cx):
+        return "\x1b[%d;%dH%s%s" % (row, max(1, int(cx - len(text) / 2)), style, text)
+
+    def centered_parts(row, parts, cx):
+        """wiersz z kilku kawałków (styl, tekst) wyśrodkowany wg widocznej długości (bez kodów ANSI)"""
+        width = sum(len(t) for _, t in parts)
+        return "\x1b[%d;%dH%s" % (row, max(1, int(cx - width / 2)), "".join(s + t for s, t in parts) + BASE)
+
+    def draw():
+        w, h, cx, cy = geometry()
+        name, cells = sets[k]
+        has_variants = bool(layers.get(name))
+        feet = 3 if has_variants else 2                            # wiersze podpisu pod siatką
+        cw = 4                                                     # pole: spacja, emoji (2 komórki), plus albo spacja
+        # Rozstaw (od 2026-11-24): między sąsiednimi polami jedno puste pole, poziomo i pionowo, żeby koło „oddychało”.
+        # Pionowo tyle, na ile starcza wysokości popupu (nazwa, odstęp, 5 wierszy, odstęp, podpis = 11 wierszy); HERDR_KOLO_ROZSTAW=0 = zwarte 3×3.
+        compact = os.environ.get("HERDR_KOLO_ROZSTAW") == "0"
+        kx = 1 if compact or w < 5 * cw + 2 else 2                 # krok poziomy w polach
+        # Odstęp pod siatką (przed podpisami) ma pierwszeństwo przed odstępem pod nazwą i przed rozstawem pionowym.
+        ky, gap, foot_gap = 1, 0, 0
+        options = ((1, 1, 1), (1, 0, 1), (1, 0, 0)) if compact else ((2, 2, 1), (2, 1, 1), (2, 0, 1), (1, 1, 1), (1, 0, 1), (1, 0, 0))
+        for try_ky, try_gap, try_foot in options:
+            if 1 + try_gap + (2 * try_ky + 1) + try_foot + feet <= h:
+                ky, gap, foot_gap = try_ky, try_gap, try_foot
+                break
+        rows = 2 * ky + 1
+        top = 1 + max(0, (h - (1 + gap + rows + foot_gap + feet)) // 2)
+        grid_top = top + 1 + gap
+        left = max(1, int(cx) - ((2 * kx + 1) * cw) // 2)
+        buf = [BASE + "\x1b[H\x1b[2J"]                            # tło całego popupu w kolorze panelu herdr
+        bold = BASE + "\x1b[1m"
+        accent = ACCENT[theme].get(name)
+        title = BASE + accent[0] if accent else bold                                 # nazwa zestawu w kolorze akcentu
+        on = BASE + accent[1] if accent else ON                                       # wskazane pole: tło akcentu zamiast odwrócenia
+        shown_name = konzoleto_sciezki.kategoria(name, TXT.lang)   # on screen only; `name` stays the key
+        if len(sets) > 1:                                          # ◂ nazwa ▸: L1/R1 krążą po zestawach
+            buf.append(centered_parts(top, [(DIM, "◂ "), (title, shown_name), (DIM, " ▸")], cx))
+        else:                                                      # cienkie linie po bokach nazwy
+            buf.append(centered_parts(top, [(DIM, "── "), (title, shown_name), (DIM, " ──")], cx))
+        for gy in (-1, 0, 1):
+            for gx in (-1, 0, 1):
+                col, row = left + (gx + 1) * kx * cw, grid_top + (gy + 1) * ky
+                i = cell((gx, gy))
+                if i is None:
+                    if (gx, gy) == (0, 0):                         # środek: przygaszona kropka
+                        buf.append("\x1b[%d;%dH%s" % (row, col, DIM + " · "))
+                    continue
+                glyph = cells[i][1]
+                has = any(i < len(vs) and vs[i] for vs in layers.get(name, {}).values())   # „+”: pole ma warianty X/Y
+                base = on if i == cur else BASE
+                plus = (("\x1b[2m" if i != cur else "") + "+") if has else " "           # przygaszony, poza zaznaczeniem
+                buf.append("\x1b[%d;%dH%s %s%s%s" % (row, col, base, glyph, plus, BASE))
+        for n, (ax, ay) in enumerate(GRID):                        # kropki pierścienia: w pustych polach rozstawu między sąsiadami na obwodzie
+            bx, by = GRID[(n + 1) % MAX]
+            if ay == by and kx == 2:                           # sąsiedzi w jednym wierszu: kropka w środku przerwy
+                buf.append("\x1b[%d;%dH%s·" % (grid_top + (ay + 1) * ky, left + (min(ax, bx) + 1) * kx * cw + cw + 2, DIM))
+            elif ax == bx and ky == 2:                         # sąsiedzi w jednej kolumnie: kropka w pustym wierszu między nimi
+                buf.append("\x1b[%d;%dH%s·" % (grid_top + (min(ay, by) + 1) * ky + 1, left + (ax + 1) * kx * cw + 1, DIM))
+        feet_row = grid_top + rows + foot_gap
+        text_col = left + 1                                # podpisy wyrównane do lewej, pod pierwszym glifem siatki
+        room = max(8, w - text_col + 1)
+        if cur is not None and has_variants:              # znaczek przycisku + podpis; tylko istniejące warianty
+            pairs = (("A", cells[cur]), ("X", variant("x")), ("Y", variant("y")))
+            shown = [(key, textwrap.shorten(c[2], max(4, room - 3), placeholder="…")) for key, c in pairs if c]
+            for j, (key, text) in enumerate(shown):
+                buf.append("\x1b[%d;%dH%s %s %s%s%s" % (feet_row + j, left, BADGES[theme][key], key, BASE, bold, " " + text))   # znaczek zaczyna się o kolumnę wcześniej: litera stoi pod glifem
+            out("".join(buf + [BASE]))
+            return
+        elif cur is not None:
+            lines, look = textwrap.wrap(cells[cur][2], room, max_lines=2, placeholder="…"), BASE + "\x1b[1m"
+        elif has_variants:
+            lines, look = [TXT["send_variants"], TXT["close"]], DIM
+        else:
+            lines, look = [TXT["send"]], DIM
+        for j, text in enumerate(lines):
+            buf.append("\x1b[%d;%dH%s%s" % (feet_row + j, text_col, look, text))
+        out("".join(buf))
+
+    result = None
+    opened, last_sel = time.monotonic(), 0.0
+    try:
+        draw()
+        size = os.get_terminal_size(fd)
+        while result is None:
+            wait = 0.25 if not settle else max(0.0, settle - time.monotonic())
+            if not select.select([fd], [], [], wait)[0]:
+                if settle and time.monotonic() >= settle:  # druga oś nie wróciła: gałka świadomie została na boku
+                    settle, prev = 0.0, cur
+                    from_stick()
+                    if cur != prev:
+                        draw()
+                    continue
+                if os.get_terminal_size(fd) != size:
+                    size = os.get_terminal_size(fd)
+                    draw()
+                continue
+            data = os.read(fd, 256)
+            if data == b"\x1b" and select.select([fd], [], [], 0.04)[0]:
+                data += os.read(fd, 256)
+            s = data.decode("utf-8", "ignore")
+            m = OSC11.search(s)
+            if m:                                          # odpowiedź na OSC 11: jasne czy ciemne tło
+                r, g, b = (int(x[:2], 16) for x in m.groups())
+                found = "jasny" if 0.299 * r + 0.587 * g + 0.114 * b > 128 else "ciemny"
+                s = s[:m.start()] + s[m.end():]
+                if found != theme:
+                    theme = found
+                    try:
+                        os.makedirs(os.path.dirname(THEME_FILE), exist_ok=True)
+                        open(THEME_FILE, "w").write(theme + "\n")
+                    except OSError:
+                        pass
+                    draw()
+                if not s:
+                    continue
+            if log:
+                log.write("%.3f %r\n" % (time.time(), s))
+                log.flush()
+            prev = cur
+            events = stick_events(s)
+            pressed = {d for kind, d in events if kind == "p"}
+            for kind, d in events:                         # puszczenie kierunku, którego wychylenia nie widzieliśmy = zgubione
+                if kind == "r" and d not in held and d not in pressed:   # wychylenie (herdr gubi drugi klawisz skosu, gdy popup się otwiera)
+                    pressed.add(d)
+                    if held:
+                        held.add(d)
+                    else:                                  # tamten kierunek już puszczony: dolicz do ostatniego wskazania
+                        dx, dy = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "w": (-1, 0)}[d]
+                        pos = (pos[0] + dx if pos[0] == 0 and dx else pos[0], pos[1] + dy if pos[1] == 0 and dy else pos[1])
+                        cur = cell(pos)
+                    if held:
+                        from_stick()
+            for kind, d in events:
+                if kind == "p":
+                    held.add(d)
+                    settle = 0.0
+                    from_stick()
+                else:
+                    held.discard(d)
+                    if held:                               # zostaje jedna oś: może to tylko powrót skosu na środek
+                        settle = time.monotonic() + SETTLE_STICK
+                    else:                                  # gałka na środku: zaznaczenie zostaje, jakie było
+                        settle = 0.0
+            s = STICK.sub("", s)
+            for m in ARROW.finditer(s):                    # trzymana gałka powtarza strzałkę: siatka się nie zawija
+                dx, dy = ARROWS[m[0]]
+                pos = (max(-1, min(1, pos[0] + dx)), max(-1, min(1, pos[1] + dy)))
+                cur = cell(pos)
+            s = ARROW.sub("", s)
+            step = (s in NEXT_SET) - (s in PREV_SET)
+            if step and len(sets) > 1:                     # inny zestaw, to samo wskazanie (puste pole = brak zaznaczenia)
+                k = (k + step) % len(sets)
+                cur = cell(pos)
+                draw()
+            elif s in VARIANT_KEYS["x"] or (s in VARIANT_KEYS["y"] and layers.get(sets[k][0], {}).get("y")):
+                which = "x" if s in VARIANT_KEYS["x"] else "y"   # X / Y: wariant tej samej komórki; puste pole wariantu = nic
+                chosen = variant(which)
+                if chosen and time.monotonic() - opened > SETTLE:
+                    result = (sets[k][0] + "+" + which.upper(), chosen[2], chosen[3])
+            elif any(key in s for key in ABORT_KEYS) or s in ("\x1b", "q", "\x03"):
+                result = -1
+            elif any(key in s for key in SELECT_KEYS) or s in ("\r", "\n"):
+                now = time.monotonic()
+                fresh = now - opened > SETTLE and now - last_sel > REPEAT
+                last_sel = now
+                if cur is not None and fresh:
+                    _, _, label, action = sets[k][1][cur]
+                    result = (sets[k][0], label, action)
+            if cur != prev and result is None:
+                draw()
+    finally:
+        restore()
+    if result is None or result == -1:
+        return 1
+    print("%s\t%s\t%s" % result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

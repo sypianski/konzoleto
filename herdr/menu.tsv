@@ -1,0 +1,108 @@
+# menu.tsv — domyślne menu pod B (herdr-menu) i koła na gałkach (herdr-kolo): neutralna lista dostarczana z repo.
+# Własna lista: skopiuj ten plik do ~/.config/konzoleto/menu.tsv i zmieniaj tam. Twoja kopia wygrywa z tą z repo, aktualizacje
+# jej nie ruszają i nie jest tłumaczona. Kolejność szukania: $HERDR_MENU_LIST, ~/.config/konzoleto/menu.tsv, <repo>/private/menu.tsv,
+# ten plik (przy języku angielskim jego bliźniak menu.en.tsv; język: KONZOLETO_LANG, ~/.config/konzoleto/lang, LANG).
+# Format: zakładka<TAB>grupa<TAB>etykieta[<TAB>akcja]. Bez akcji akcją jest etykieta. Typ akcji wynika z jej początku:
+#   herdr:nazwa      akcja herdr (case w herdr/bin/herdr-menu)
+#   klawisze:K1 K2   klawisze do panelu (herdr pane send-keys), np. klawisze:esc
+#   cokolwiek innego tekst wpisywany do panelu i zatwierdzany Enterem; zakończony … idzie BEZ Entera (ze spacją na końcu,
+#                    chyba że kończy się na / albo to „?" lub „!").
+# Wiersz „zakładka<TAB>grupa<TAB>-" to pusta przerwa (w menu) albo puste pole (w kole).
+# Zakładka „menu": grupa = kategoria (kafel) w menu pod B. Na ekranie jest kolumna „najczęstsze” (wg dziennika użycia
+# ~/.local/share/herdr-menu/usage.tsv) i kafle kategorii w kolejności z tego pliku. Pierwszy wiersz kategorii „prompty” to
+# stuknięcie Y na padzie (trafia do panelu bez Entera). Nazwy zakładek i grup są kluczami (herdr-menu szuka grupy „prompty”,
+# dziennik i liczniki ściągawki ich używają); po angielsku na ekranie pokazuje je herdr-menu-siatka.
+# Zakładka „koło" (ukryta w menu): grupa = zestaw, najwyżej 8 pól siatki 3×3, od góry zgodnie z ruchem wskazówek zegara:
+# ↑ ↗ → ↘ ↓ ↙ ← ↖. Układ pada otwiera cztery zestawy: „prompty” (prawa gałka), „komendy” (lewa gałka), „praca” (Y + lewa gałka)
+# i „sesja” (X + lewa gałka); dwa ostatnie otwiera tylko ↑ → ↓ ←, skosy wybiera D-pad w otwartym kole. Nowy zestaw wymaga
+# własnego skrótu w configu herdr (herdr-menu koło KIERUNEK ZESTAW). Zestawy „NAZWA+X” i „NAZWA+Y” to warianty tej samej
+# komórki pod X i Y w otwartym kole. Etykieta pola = „glif/emoji podpis” (glif: jeden znak; emoji o szerokości 2).
+# Komendy ze / są komendami Claude Code; dla innego agenta podmień je we własnej liście (Kimi Code: kimi-mapa.tsv).
+# Ikony pozycji menu: menu-ikony.tsv obok listy (akcja<TAB>ikona). Zmiany działają od razu, bez restartu.
+#! zakładki
+#! ukryte koło
+#! jedna-siatka
+koło	prompty	?/🤔 na czym stoimy?	Na czym stoimy? Krótko: co zrobione, co w toku, co czeka na mnie.
+koło	prompty	▶/⏩ kontynuuj	kontynuuj
+koło	prompty	✔/✅ działa	Działa, rób dalej.
+koło	prompty	⚑/🏁 podsumuj	Podsumuj w kilku punktach, co zostało zrobione, a co jeszcze nie.
+koło	prompty	⬆/📦 commit	Zrób commit zmian z tej sesji, bez push.
+koło	prompty	→/🧭 co dalej?	Co jest następnym krokiem? Zaproponuj jeden i krótko uzasadnij.
+koło	prompty	×/❌ nie działa	Nie działa. Ustal przyczynę, zanim cokolwiek zmienisz.
+koło	prompty	◉/👀 sprawdź	Sprawdź aktualny stan i krótko powiedz, co widzisz.
+koło	komendy	M/🧠 /model (bez Entera)	/model…
+koło	komendy	C/🧳 /compact	/compact
+koło	komendy	↺/🔁 /resume	/resume
+koło	komendy	-
+koło	komendy	∅/🧹 /clear (bez Entera)	/clear…
+koło	komendy	-
+koło	komendy	«/⏪ /rewind	/rewind
+koło	komendy	H/📖 /help	/help
+koło	praca	T/🧪 uruchom testy	Uruchom testy i napraw to, co nie przechodzi.
+koło	praca	-
+koło	praca	P/📐 plan bez kodu	Zaproponuj plan w kilku punktach, bez pisania kodu.
+koło	praca	-
+koło	praca	R/🔍 przejrzyj zmiany	Przejrzyj zmiany z tej sesji i wskaż problemy.
+koło	praca	-
+koło	praca	W/💡 wyjaśnij prościej	Wyjaśnij prościej to, co napisałeś ostatnio.
+koło	sesja	B/💬 /btw (bez Entera)	/btw…
+koło	sesja	-
+koło	sesja	E/⚡ /effort (bez Entera)	/effort…
+koło	sesja	-
+koło	sesja	X/🚪 /exit	/exit
+koło	sesja	-
+koło	sesja	U/📊 /usage	/usage
+menu	prompty	kontynuuj
+menu	prompty	tak
+menu	prompty	nie
+menu	prompty	-
+menu	prompty	na czym stoimy?	Na czym stoimy? Krótko: co zrobione, co w toku, co czeka na mnie.
+menu	prompty	podsumuj	Podsumuj w kilku punktach, co zostało zrobione, a co jeszcze nie.
+menu	prompty	co dalej?	Co jest następnym krokiem? Zaproponuj jeden i krótko uzasadnij.
+menu	prompty	sprawdź	Sprawdź aktualny stan i krótko powiedz, co widzisz.
+menu	prompty	-
+menu	prompty	uruchom testy	Uruchom testy i napraw to, co nie przechodzi.
+menu	prompty	plan bez kodu	Zaproponuj plan w kilku punktach, bez pisania kodu.
+menu	prompty	przejrzyj zmiany	Przejrzyj zmiany z tej sesji i wskaż problemy.
+menu	prompty	commit	Zrób commit zmian z tej sesji, bez push.
+menu	komendy	/model…
+menu	komendy	/effort…
+menu	komendy	/compact
+menu	komendy	/clear…
+menu	komendy	-
+menu	komendy	/resume
+menu	komendy	/rewind
+menu	komendy	/usage
+menu	komendy	/help
+menu	komendy	/exit
+menu	okna i projekty	Nowy projekt	herdr:new_project
+menu	okna i projekty	Dodaj katalog	herdr:add_project
+menu	okna i projekty	Otwórz projekt	herdr:open_project
+menu	okna i projekty	Projekt tutaj	herdr:new_workspace
+menu	okna i projekty	Zamknij projekt	herdr:close_workspace
+menu	okna i projekty	Nazwa projektu	herdr:rename_workspace
+menu	okna i projekty	-
+menu	okna i projekty	Nowe okno	herdr:new_tab
+menu	okna i projekty	Zamknij okno	herdr:close_tab
+menu	okna i projekty	Nazwa okna	herdr:rename_tab
+menu	panele	Nowy pane →	herdr:split_right
+menu	panele	Zamknij pane	herdr:close_pane
+menu	panele	Nazwa pane	herdr:rename_pane
+menu	panele	Wyrównaj pane'y	herdr:equalize
+menu	panele	Zoom	herdr:zoom
+menu	panele	Wyczyść ekran	herdr:wyczysc
+menu	panele	-
+menu	panele	Zamień z lewym	herdr:swap_left
+menu	panele	Zamień z prawym	herdr:swap_right
+menu	panele	Wyrwij: okno	herdr:pane_to_tab
+menu	panele	Wyrwij: projekt	herdr:pane_to_workspace
+menu	nawigacja	Agent czekający	herdr:jump_agent
+menu	nawigacja	Zadania z backlogu	herdr:tasks
+menu	deck	Link na Decku	herdr:open_link
+menu	deck	Otwórz na Decku (PDF, EPUB)	herdr:open_deck
+menu	deck	Kopiuj komendę	herdr:copy_cmd
+menu	deck	Wklej	herdr:paste
+menu	deck	-
+menu	deck	Mniejsza czcionka	herdr:font_smaller
+menu	deck	Większa czcionka	herdr:font_bigger
+menu	herdr	Odśwież config herdr	herdr:reload_config

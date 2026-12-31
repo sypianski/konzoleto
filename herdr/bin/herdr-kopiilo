@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Pozycja „Kopiuj komendę” z menu kontekstowego herdr (herdr-menu): polecenia, które sesja w bieżącym panelu
+# ostatnio zaproponowała (z wykrzyknikiem `! …` lub bez; kopiowane zawsze bez `!`), w siatce herdr-tabmenu od najnowszego; wybrane
+# trafia do schowka (OSC 52 wpisany do pty panelu, tą samą drogą co zaznaczenie myszą: herdr → ssh → tmux →
+# Konsole na Decku), a wklejasz je Wklej (Ctrl+Shift+V) w dowolnym miejscu. Użycie: herdr-kopiilo [PANE]
+# Źródło: herdr-rozmowa --asystent (tylko odpowiedzi Claude, bez wiadomości usera).
+set -u
+
+HERDR=${HERDR_BIN_PATH:-herdr}
+PANE=${1:-${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}}
+BIN="$HOME/.local/bin"
+MAX=30
+. "$(dirname "$(readlink -f "$0")")/../../wspolne/jezyk.sh" 2>/dev/null || jezyk_wybierz() { :; }
+# Interface texts: KOP_T_* in Polish, KOP_E_* in English; jezyk_wybierz copies the English ones when the language is en.
+KOP_T_NONE="Brak poleceń w odpowiedziach tej sesji"
+KOP_E_NONE="No commands in the replies of this session"
+KOP_T_TITLE="Kopiuj komendę"
+KOP_E_TITLE="Copy a command"
+KOP_T_VERB="kopiuj"
+KOP_E_VERB="copy"
+KOP_T_RAW="UWAGA: źródłem jest wyjście panelu (nie zapis rozmowy Claude), treść niezaufana."
+KOP_E_RAW="WARNING: the source is the pane output (not the Claude conversation record), untrusted content."
+KOP_T_TO_COPY="Do skopiowania:"
+KOP_E_TO_COPY="To be copied:"
+KOP_T_ASK="Enter (A) kopiuje, Esc (B) anuluje "
+KOP_E_ASK="Enter (A) copies, Esc (B) cancels "
+KOP_T_COPIED="Skopiowano: "
+KOP_E_COPIED="Copied: "
+KOP_T_FAILED="Nie udało się skopiować (Enter zamyka) "
+KOP_E_FAILED="Could not copy (Enter closes) "
+jezyk_wybierz KOP
+
+# Dwa tryby dla herdr-narzedzia (wspólne menu z linkami i plikami):
+#   HERDR_LISTA_DIR=KATALOG herdr-kopiilo [PANE]      tylko wypisuje listę (TSV dla wybieraka); treść poleceń i źródło zostają w KATALOGU
+#   herdr-kopiilo --wykonaj KATALOG PANE N…           tylko druga połowa: kopiuje polecenia o numerach N… z tego KATALOGU (z bramką niżej)
+WYKONAJ=0
+if [ "${1:-}" = --wykonaj ]; then
+  WYKONAJ=1; DIR=$2; PANE=$3; shift 3; nums=("$@")
+  zrodlo=$(cat "$DIR/zrodlo" 2>/dev/null)
+fi
+
+if [ "$WYKONAJ" = 0 ]; then
+TEXT=$(mktemp); ITEMS=$(mktemp); DIR=${HERDR_LISTA_DIR:-$(mktemp -d)}
+trap 'rm -rf "$TEXT" "$ITEMS"; [ -n "${HERDR_LISTA_DIR:-}" ] || rm -rf "$DIR"' EXIT
+
+ZRODLO="$DIR/zrodlo"
+HERDR_ROZMOWA_ZRODLO="$ZRODLO" "$BIN/herdr-rozmowa" --asystent "$PANE" >"$TEXT"
+zrodlo=$(cat "$ZRODLO" 2>/dev/null)
+
+# Treść poleceń idzie do plików $DIR/N (wielolinijkowe nie mieszczą się w komórce TSV), w menu zostaje numer.
+# grupa „ostatnie”: tabmenu nie dokłada wtedy kolumny „często”
+MAX="$MAX" python3 -I - "$TEXT" "$DIR" >"$ITEMS" <<'PY'
+import os, re, shutil, subprocess, sys
+
+SHELLS = {"bash", "sh", "shell", "fish", "zsh", "console", "shell-session", "sh-session", "terminal"}
+BUILTINS = {"cd", "export", "source", "alias", "set", "unset", "exec", "eval", "ulimit"}
+# programy w PATH, które w prozie bywają zwykłymi słowami (`open it`, `claude athos api key`): z backticków nie są poleceniami
+PROSE = {"open", "claude", "file", "look", "host", "who", "write", "link", "import", "time", "test", "watch", "which",
+         "at", "as", "mail", "join", "split", "column", "comm", "fold", "install"}
+STOP = {"it", "this", "that", "the", "a", "an", "to", "of", "and", "or", "in", "on", "for", "with", "is", "after", "before", "by", "up"}
+WORD = re.compile(r"^[A-Za-z0-9._~/-]+$")
+FENCE = re.compile(r"^\s*(```+|~~~+)\s*([\w-]*)")
+INLINE = re.compile(r"`([^`\n]+)`")
+# znacznik trybu bash Claude Code na początku linii: `! cmd`, `!cmd`, `!! cmd`, także z wcięciem; nie należy do polecenia
+BANG = re.compile(r"^\s*!+\s*")
+# znaki sterujące (ESC, CR, C1, DEL), zerowej szerokości i przełączające kierunek tekstu (bidi); zostają \t i \n
+BAD = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+def is_cmd(word):
+    return word in BUILTINS or shutil.which(word) is not None
+
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+
+def complete(src):
+    """Czy tekst jest kompletnym poleceniem: bez `\\` na końcu, z domkniętymi heredokami (bash -n tylko ostrzega)
+    i bez urwanego if/for/while/cudzysłowu (bash -n zwraca wtedy błąd)."""
+    lines = src.split("\n")
+    if lines[-1].rstrip().endswith("\\"):
+        return False
+    for i, ln in enumerate(lines):
+        for m in HEREDOC.finditer(ln):
+            if not any(l.strip() == m.group(2) for l in lines[i + 1:]):
+                return False
+    try:
+        return subprocess.run(["bash", "-n"], input=src, capture_output=True, text=True, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+def split_block(lines):
+    """Logiczne polecenia bloku: łączy kontynuacje, heredoki i złożone (if/for) wg `bash -n`."""
+    cmds, buf = [], []
+    for ln in lines[:80]:
+        if not buf and (not ln.strip() or ln.lstrip().startswith("#")):
+            continue
+        buf.append(ln)
+        src = "\n".join(buf)
+        if complete(src):
+            cmds.append(src)
+            buf = []
+    if buf:                                   # niedomknięte do końca bloku: oddaj jako jedno
+        cmds.append("\n".join(buf))
+    return cmds
+
+def prompt_strip(c):
+    return c[2:] if c.startswith("$ ") else c
+
+def from_message(msg):
+    """Polecenia z jednej odpowiedzi w kolejności występowania (grupy: pojedyncze, potem cały blok)."""
+    out, lines, i = [], msg.split("\n"), 0
+    while i < len(lines):
+        m = FENCE.match(lines[i])
+        if m:
+            lang, body = m.group(2).lower(), []
+            i += 1
+            while i < len(lines) and not FENCE.match(lines[i]):
+                body.append(lines[i]); i += 1
+            i += 1
+            first = next((l.strip() for l in body if l.strip() and not l.strip().startswith("#")), "")
+            word = prompt_strip(first.lstrip("! ")).split(" ")[0] if first else ""
+            if lang in SHELLS or (not lang and (first.startswith(("$ ", "! ")) or (word and is_cmd(word)))):
+                cmds = [prompt_strip(c) for c in split_block([l.rstrip() for l in body])]
+                if len(cmds) > 1:        # cały blok przed częściami: po odwróceniu ląduje za nimi
+                    out.append("\n".join(prompt_strip(l) for l in body if l.strip()))
+                out += cmds
+            continue
+        ln = re.sub(r"^\s*(?:[-*>]\s+)+", "", lines[i]).strip()
+        i += 1
+        if ln.startswith("! "):
+            out.append(ln)
+            continue
+        for span in INLINE.findall(ln):
+            span = span.strip()
+            if span.startswith("!") and not span.startswith("!!"):
+                span = "! " + span.lstrip("!").strip()                 # `!cmd` i `! cmd` to ten sam znacznik trybu bash
+            toks = span.split()
+            body = toks[1:] if span.startswith("! ") else toks      # po wykrzykniku zostaje samo polecenie
+            if "…" in span or "..." in span or re.search(r"<[^>\s]+>", span):
+                continue                                           # szkic z miejscem na wstawkę, nie polecenie
+            if not body or not any(not t.startswith("-") for t in body[1:]) or span.startswith("! ") and len(body) < 2:
+                continue                                           # sam program albo program z flagami (`bash -n`)
+            if span.startswith("! "):
+                out.append(span)
+            elif body and not body[0].startswith("-") and WORD.match(body[0]) and is_cmd(body[0]) \
+                    and body[0] not in PROSE and body[1].lower() not in STOP:
+                out.append(span)
+    return out
+
+msgs = open(sys.argv[1], encoding="utf-8", errors="replace").read().split("\x1e")
+seen, items = set(), []
+for msg in reversed(msgs):                         # od najnowszej odpowiedzi
+    for cmd in reversed(from_message(msg)):        # w odpowiedzi od ostatniego
+        cmd = BAD.sub("", cmd)                      # tekst pochodzi od modelu / z panelu: bez znaków sterujących
+        lines = cmd.split("\n")
+        if BANG.match(lines[0]):                     # blok z `!` na pierwszej linii: zdejmujemy znacznik z każdej linii; bez `!`
+            lines = [BANG.sub("", l) for l in lines]  # na początku zostawiamy resztę nietkniętą (np. treść heredoka)
+        key = "\n".join(lines).strip()               # polecenie nigdy nie zaczyna się od wykrzyknika
+        if len(key) < 3 or key in seen:
+            continue
+        seen.add(key)
+        items.append(key)
+
+for n, cmd in enumerate(items[: int(os.environ["MAX"])]):
+    open(os.path.join(sys.argv[2], str(n)), "w").write(cmd)
+    first = re.sub(r"\s+", " ", cmd.split("\n")[0])      # etykieta: jedna linia, bez tabulatorów i długich spacji
+    label = first if len(first) <= 400 else first[:399] + "…"     # wybierak zawija do 3 linii i pokazuje całość w panelu
+    if "\n" in cmd:
+        label += f"  ⏎{cmd.count(chr(10)) + 1}"
+    print(f"ostatnie\t{label}\t{n}\t{label}")
+PY
+
+if [ -n "${HERDR_LISTA_DIR:-}" ]; then cat "$ITEMS"; exit 0; fi   # tylko lista dla herdr-narzedzia
+if [ "${HERDR_CZY:-}" = 1 ]; then [ -s "$ITEMS" ]; exit $?; fi   # tylko sprawdzenie (menu B: czy pokazać pozycję), kod wyjścia = są dane
+if [ ! -s "$ITEMS" ]; then
+  echo "$KOP_T_NONE"; sleep 2; exit 0
+fi
+
+# lista z zaznaczaniem (X): kilka poleceń naraz trafia do schowka jedno pod drugim (każde w osobnej linii); sam Enter = pod kursorem
+mapfile -t nums < <("${HERDR_WYBIERAK:-$BIN/herdr-wybierak}" "$ITEMS" "$KOP_T_TITLE" "$KOP_T_VERB") || exit 0
+fi   # koniec trybu zwykłego (bez --wykonaj)
+cmd=""; many=0
+for n in "${nums[@]}"; do
+  [[ $n =~ ^[0-9]+$ ]] && [ -f "$DIR/$n" ] || continue   # akcja z menu to tylko numer pozycji
+  one=$(cat "$DIR/$n"; printf x); one=${one%x}            # bez zjadania końcowych nowych linii przez $(…)
+  [ -n "$cmd" ] && { cmd+=$'\n'; many=1; }
+  cmd+=${one%$'\n'}
+done
+[ -z "$cmd" ] && exit 0
+
+# Polecenie pochodzi z tekstu modelu albo z wyjścia panelu, a trafia do schowka (i dalej do powłoki): gdy etykieta
+# nie pokazuje wszystkiego (wiele linii, ucięcie) albo źródłem jest surowy panel, pokaż całość i poproś o Enter.
+if [[ $cmd == *$'\n'* || ${#cmd} -gt 200 || $zrodlo != transkrypt || $many = 1 ]]; then
+  [ "$zrodlo" = transkrypt ] || echo "$KOP_T_RAW"
+  echo "$KOP_T_TO_COPY"; echo "────────────────────────────────"
+  printf '%s\n' "$cmd" | sed 's/^/  /'
+  echo "────────────────────────────────"
+  read -rsn1 -p "$KOP_T_ASK" key
+  echo
+  [ -z "$key" ] || exit 0
+fi
+
+# pty panelu: OSC 52 wpisany do jego wyjścia herdr przekazuje klientowi (sprawdzone 3 XI 2026 na Decku)
+tty=$("$HERDR" pane process-info --pane "$PANE" 2>/dev/null |
+      jq -r '[.result.process_info.foreground_processes[].pid] | map(tostring) | join(" ")' |
+      xargs -r -n1 ps -o tty= -p 2>/dev/null | grep -m1 '^pts/')
+if [ -n "$tty" ] && printf '\e]52;c;%s\a' "$(printf '%s' "$cmd" | base64 -w0)" >"/dev/$tty" 2>/dev/null; then
+  echo "$KOP_T_COPIED${cmd%%$'\n'*}"; sleep 1.2
+else
+  printf '%s\n' "$cmd"
+  read -r -p "$KOP_T_FAILED" _
+fi

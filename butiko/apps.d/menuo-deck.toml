@@ -1,0 +1,18 @@
+# Wpis Butiko dla tmux (schowek OSC 52) z repo konzoleto. Wgrywa go przepis do ~/.config/butiko/apps.d/ (zastępuje wpis
+# o tym samym `id` z manifestu Butiko). Szczegóły: konsole-deck.toml obok.
+[[app]]
+id = "menuo-deck"
+name = "Menuo"
+blurb = "tmux ze schowkiem"
+blurb_en = "tmux with the clipboard"
+desc = "Konsole startuje w tmux ze schowkiem przez OSC 52, więc zaznaczenie w herdr trafia do schowka Decka, a Wklej z klawiatury ekranowej ma co wkleić."
+desc_en = "Konsole starts in tmux with the clipboard over OSC 52, so what you select in herdr reaches the Deck clipboard and Paste on the on-screen keyboard has something to paste."
+color = "#8ec07c"
+kind = "nakladki"
+source = "git"
+repo = "https://github.com/sypianski/konzoleto.git"
+branch = "master"
+channel = "tags"
+path = "~/src/konzoleto"
+paths = ["menuo-deck", "wspolne", "butiko"]
+install = "@butiko/nakladka.sh"

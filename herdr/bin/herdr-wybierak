@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Wybierak z zaznaczaniem pod pad: jedna lista, długie pozycje (ścieżki, adresy) zawinięte w do trzech linii.
+
+Użycie: herdr-wybierak PLIK [TYTUŁ [CZASOWNIK]]   wypisuje wartości wybranych pozycji, po jednej w linii (nic przy Esc)
+PLIK (TSV, # = komentarz): grupa<TAB>etykieta<TAB>wartość[<TAB>pełna treść]   (wartość = to, co wraca na stdout; etykieta =
+to, co widać w liście; pełna treść = panel pod listą, domyślnie wartość)
+TYTUŁ stoi na pasku u góry, CZASOWNIK (domyślnie „otwórz") w podpowiedzi o Enterze.
+Grupy z nagłówkami (herdr-narzedzia): wiersz `#=<TAB>tytuł[<TAB>limit]` otwiera grupę; kolejne pozycje należą do niej aż do
+następnego nagłówka. Nagłówek jest tylko napisem (kursor go przeskakuje). Z `limit` widać najwyżej tyle pozycji grupy, a dalsze
+chowa wiersz „+N starszych": Enter na nim rozwija grupę (zamiast zatwierdzać). Bez nagłówków plik działa jak zwykła lista.
+Klawisze: ↑/↓ pozycja (zawija), L1/R1 (ctrl+alt+f/o) albo ←/→ = strona, Home/End, X (Backspace) albo Spacja = zaznacz/odznacz
+i zjedź niżej, a = zaznacz wszystko widoczne / nic, Enter (A) = zatwierdź: zaznaczone pozycje w kolejności odhaczania, a gdy
+nic nie zaznaczono, pozycja pod kursorem; Esc/B/q = wyjście bez wyboru. Zaznaczać można w różnych grupach naraz. Zaznaczona
+pozycja ma w nawiasie numer kolejności ([1], [2]…), bo kolejność liczy się w wyniku (polecenia idą do schowka jedno pod drugim);
+odznaczenie przenumerowuje resztę.
+
+Szukanie (22 XI 2026): `/` otwiera filtr fuzzy (etykieta lub grupa) — pokazuje tylko dopasowane pozycje, bez limitów i bez „+N starszych”;
+w trakcie pisania Enter zatwierdza pozycję pod kursorem, Tab kończy pisanie i zostawia filtr (X zaznacza kilka), Esc czyści filtr, drugi Esc wychodzi.
+
+Ekran: u góry pasek, niżej lista (pozycja = 1–3 linie; dłuższa traci środek, zostaje początek i koniec, bo w ścieżce
+kluczowa jest nazwa pliku), pod listą panel „pełna treść" wybranej pozycji w całości (do kilku linii, z zawijaniem w
+dowolnym znaku, żeby nic nie zniknęło). Rysuje na /dev/tty, wynik na stdout, więc wołający łapie go w $(...).
+
+Silnik klawiszy to read_keys z herdr-tabmenu (jak herdr-zadania; w popupie herdr docierają L1/R1).
+"""
+import importlib.machinery
+import importlib.util
+import os
+import re
+import select
+import signal
+import sys
+import termios
+import textwrap
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TABMENU = os.path.join(HERE, "herdr-tabmenu")
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
+
+TXT = konzoleto_sciezki.Teksty({
+    "title": ("wybierz", "choose"),
+    "verb": ("otwórz", "open"),
+    "older": ("+%d starszych", "+%d older"),
+    "expand_full": ("Enter rozwija grupę „%s” i pokazuje jeszcze %d starszych", "Enter expands the group “%s” and shows %d older ones"),
+    "h_typing": ("pisz = szukaj · ↑↓ · Tab zaznaczaj · Enter %s · Esc czyści", "type = search · ↑↓ · Tab to mark · Enter %s · Esc clears"),
+    "h_pick": ("↑↓ wybór", "↑↓ choose"),
+    "h_mark": ("X zaznacz po kolei", "X mark in order"),
+    "h_search": ("/ szukaj", "/ search"),
+    "h_expand": ("rozwiń", "expand"),
+    "h_clears": (" czyści", " clears"),
+})
+MAX_LINES = 3          # tyle linii na pozycję w liście
+FULL_MAX = 6           # tyle linii najwyżej ma panel pełnej treści
+MARK_W = 5             # "[ ]  ", zaznaczona: "[1]  " … "[10] " (numer = kolejność odhaczania)
+
+
+def load_tabmenu():
+    loader = importlib.machinery.SourceFileLoader("herdr_tabmenu", TABMENU)
+    spec = importlib.util.spec_from_loader("herdr_tabmenu", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+# the items come from pane content: nothing that drives the terminal or reorders the text (\t separates the columns)
+UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def read_items(path):
+    """(items, groups): item = (etykieta, wartość, pełna treść do panelu, indeks grupy lub -1), group = (tytuł, limit lub None)."""
+    items, groups, gi = [], [], -1
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = UNSAFE.sub("", line.rstrip("\n"))
+            if line.startswith("#="):                         # nagłówek grupy: #=<TAB>tytuł[<TAB>limit]
+                p = line.split("\t")
+                limit = int(p[2]) if len(p) > 2 and p[2].isdigit() else None
+                groups.append((p[1] if len(p) > 1 else "", limit))
+                gi = len(groups) - 1
+                continue
+            if not line or line.startswith("#"):
+                continue
+            p = line.split("\t")
+            if len(p) >= 3:
+                items.append((p[1], p[2], p[3] if len(p) > 3 else p[2], gi))
+            elif len(p) == 2:
+                items.append((p[1], p[1], p[1], gi))
+    return items, groups
+
+
+def build_rows(items, groups, expanded, only=None):
+    """Wiersze ekranu: ("head", g), ("item", i), ("more", g, ukryte). Limit grupy chowa dalsze pozycje, dopóki jej nie rozwinięto.
+    only = zbiór indeksów pozycji z filtra `/`: pokazuje tylko je, w całości (bez limitów i bez „+N starszych")."""
+    rows = []
+    last_g = None
+    for i, it in enumerate(items):
+        if only is not None and i not in only:
+            continue
+        g = it[3]
+        if g != last_g:
+            if g >= 0 and groups[g][0]:
+                rows.append(("head", g))
+            last_g = g
+        limit = groups[g][1] if g >= 0 else None
+        pos = sum(1 for r in rows if r[0] == "item" and items[r[1]][3] == g)
+        if only is None and limit is not None and g not in expanded and pos >= limit:
+            continue
+        rows.append(("item", i))
+    out = list(rows)
+    if only is not None:
+        return out
+    for g, (title, limit) in enumerate(groups):                   # wiersz „+N starszych" po ostatniej widocznej pozycji grupy
+        if limit is None or g in expanded:
+            continue
+        total = sum(1 for it in items if it[3] == g)
+        if total > limit:
+            idx = max(k for k, r in enumerate(out) if r[0] == "item" and items[r[1]][3] == g)
+            out.insert(idx + 1, ("more", g, total - limit))
+    return out
+
+
+def hard_wrap(text, width):
+    """Zawija po znakach (ścieżki i adresy nie mają spacji), a gdzie się da, łamie po / - _ . ? & = zamiast w środku słowa."""
+    lines = []
+    for chunk in text.split("\n"):
+        while len(chunk) > width:
+            cut = width
+            for i in range(width, max(width - 16, 1), -1):     # ostatni „dobry" znak łamania w ostatnich 16 znakach
+                if chunk[i - 1] in "/-_.?&=, ":
+                    cut = i
+                    break
+            lines.append(chunk[:cut])
+            chunk = chunk[cut:]
+        lines.append(chunk)
+    return lines
+
+
+def fit(text, width, max_lines=MAX_LINES):
+    """Etykieta w najwyżej max_lines liniach; zbyt długa traci środek („…"), zostaje początek i koniec."""
+    text = " ".join(text.split()) if "\n" in text or "\t" in text else text
+    room = width * max_lines - 6                    # zapas na straty przy łamaniu w „dobrych" miejscach
+    if len(text) > room:
+        tail = room * 3 // 5
+        text = text[: room - tail - 1] + "…" + text[-tail:]
+    lines = hard_wrap(text, width)
+    if len(lines) > max_lines:                      # łamanie zjadło zapas: ostatnia linia kończy się „…"
+        lines = lines[: max_lines - 1] + [lines[max_lines - 1][: width - 1] + "…"]
+    return lines
+
+
+def run(tabmenu, items, groups, title, verb):
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(s):
+        os.write(fd, s.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l")
+
+    expanded = set()                                # grupy rozwinięte przez „+N starszych"
+    rows = build_rows(items, groups, expanded)
+    cur, top = next(k for k, r in enumerate(rows) if r[0] != "head"), 0
+    picked = []                                     # indeksy pozycji (items) w kolejności odhaczania
+    query, typing = "", False                       # filtr fuzzy `/`: zapytanie i tryb pisania (litery to wtedy tekst)
+
+    def refilter():
+        """Przebudowuje listę wg zapytania (fuzzy jak w menu: każde słowo musi pasować do etykiety albo grupy); brak trafień = pełna lista."""
+        nonlocal rows, cur, top
+        only = None
+        if query:
+            only = {i for i, it in enumerate(items)
+                    if tabmenu.fuzzy_score(query, it[0].replace("\n", " "), groups[it[3]][0] if it[3] >= 0 else "") is not None}
+            if not only:
+                only = None
+        rows = build_rows(items, groups, expanded, only)
+        cur, top = next((k for k, r in enumerate(rows) if r[0] != "head"), 0), 0
+
+    def selectable():
+        return [k for k, r in enumerate(rows) if r[0] != "head"]
+
+    def step(sign):
+        nonlocal cur
+        sel = selectable()
+        cur = sel[(sel.index(cur) + sign) % len(sel)]
+
+    def draw():
+        nonlocal top
+        try:
+            W, H = os.get_terminal_size(fd)
+        except OSError:
+            W, H = 80, 24
+        text_w = max(20, W - 1 - MARK_W - 1)
+        row = rows[cur]
+        if row[0] == "item":
+            full_src = items[row[1]][2]
+        else:
+            full_src = TXT["expand_full"] % (groups[row[1]][0], row[2])
+        full = hard_wrap(full_src, max(20, W - 3))
+        if len(full) > FULL_MAX:
+            full = full[:FULL_MAX]
+            full[-1] = full[-1][: max(1, W - 5)] + "…"
+        full_h = len(full)
+        list_h = max(MAX_LINES + 1, H - 4 - full_h)      # pasek, kreska nad panelem, kreska pod listą, podpowiedź
+        blocks = []
+        for r in rows:
+            if r[0] == "head":
+                blocks.append([groups[r[1]][0]])
+            elif r[0] == "more":
+                blocks.append([TXT["older"] % r[2]])
+            else:
+                blocks.append(fit(items[r[1]][0], text_w))
+        top = min(top, cur - 1 if cur > 0 and rows[cur - 1][0] == "head" else cur)   # nagłówek grupy zostaje nad pierwszą pozycją
+        while top < cur and sum(len(b) for b in blocks[top:cur + 1]) > list_h:
+            top += 1
+        bar = title if not (query or typing) else "/ %s%s" % (query, "▌" if typing else "")
+        buf = ["\x1b[H\x1b[2J", " \x1b[1m%s\x1b[0m" % tabmenu.clip(bar, W - 4), "\r\n",
+               "\x1b[2m" + "─" * W + "\x1b[0m\r\n"]
+        used, last = 0, top
+        for k in range(top, len(rows)):
+            b = blocks[k]
+            if used + len(b) > list_h and k > top:
+                break
+            r = rows[k]
+            if r[0] == "head":
+                buf.append("\x1b[1;2m── %s ──\x1b[0m\r\n" % tabmenu.clip(b[0], W - 8))
+            else:
+                is_item = r[0] == "item"
+                mark = ("[%d]" % (picked.index(r[1]) + 1) if r[1] in picked else "[ ]").ljust(MARK_W) if is_item else " " * MARK_W
+                for n, ln in enumerate(b):
+                    line = (mark if n == 0 else " " * MARK_W) + ln
+                    line = tabmenu.clip(line, W - 1).ljust(W - 1)
+                    on = is_item and r[1] in picked
+                    style = ";".join(s for s in ("1" if on else "", "2" if not is_item else "", "7" if k == cur else "") if s)
+                    buf.append(("\x1b[%sm%s\x1b[0m" % (style, line) if style else line) + "\r\n")
+            used += len(b)
+            last = k
+        buf.append("\x1b[%d;1H\x1b[2m%s\x1b[0m" % (3 + list_h, "─" * W))
+        for n, ln in enumerate(full):
+            buf.append("\x1b[%d;2H%s" % (4 + list_h + n, ln))
+        sel = selectable()
+        more = ("▲" if top > 0 else "") + ("▼" if last < len(rows) - 1 else "")
+        count = "%d/%d %s" % (sel.index(cur) + 1, len(sel), more)
+        go = "%s (%d)" % (verb, len(picked)) if picked else verb
+        if typing:
+            hint = TXT["h_typing"] % verb
+        else:
+            hint = " · ".join([TXT["h_pick"], TXT["h_mark"], TXT["h_search"], "A " + (TXT["h_expand"] if rows[cur][0] == "more" else go),
+                               "Esc" + (TXT["h_clears"] if query else "")])
+        buf.append("\x1b[%d;1H\x1b[2m%s\x1b[0m" % (H, tabmenu.clip(hint, W - len(count) - 3).ljust(W - len(count) - 3) + count))
+        out("".join(buf))
+
+    def page(sign):
+        nonlocal cur
+        try:
+            _, H = os.get_terminal_size(fd)
+        except OSError:
+            H = 24
+        sel = selectable()
+        cur = sel[max(0, min(len(sel) - 1, sel.index(cur) + sign * max(2, (H - 6) // MAX_LINES)))]
+
+    def expand(g):
+        nonlocal rows, cur
+        first_hidden = next(i for i, it in enumerate(items) if it[3] == g and ("item", i) not in rows)
+        expanded.add(g)
+        rows = build_rows(items, groups, expanded)
+        cur = rows.index(("item", first_hidden))
+
+    result = False
+    try:
+        draw()
+        size = os.get_terminal_size(fd)
+        while result is False:
+            if not select.select([fd], [], [], 0.25)[0]:
+                try:
+                    if os.get_terminal_size(fd) != size:
+                        size = os.get_terminal_size(fd)
+                        draw()
+                except OSError:
+                    pass
+                continue
+            for e in tabmenu.read_keys(fd, True):
+                if typing and e in ("esc", "clear"):                 # Esc czyści filtr i kończy pisanie (drugi Esc wychodzi)
+                    query, typing = "", False
+                    refilter()
+                    continue
+                if typing and e == "bs":
+                    query = query[:-1]
+                    refilter()
+                    continue
+                if typing and e.startswith("ch:"):
+                    query += e[3:]
+                    refilter()
+                    continue
+                if typing and e == "tabnext":                        # koniec pisania, filtr zostaje: X zaznacza, Enter zatwierdza
+                    typing = False
+                    continue
+                if e == "ch:/":
+                    typing = True
+                    continue
+                if e == "esc" and query:                             # filtr bez pisania: Esc go zdejmuje
+                    query = ""
+                    refilter()
+                    continue
+                if e in ("abort", "esc", "ch:q"):
+                    result = None
+                    break
+                if e in ("down", "ch:j"):
+                    step(1)
+                elif e in ("up", "ch:k"):
+                    step(-1)
+                elif e in ("tabnext", "right"):
+                    page(1)
+                elif e in ("tabprev", "left"):
+                    page(-1)
+                elif e == "home":
+                    cur = selectable()[0]
+                elif e == "end":
+                    cur = selectable()[-1]
+                elif e == "ch:a":
+                    visible = [r[1] for r in rows if r[0] == "item"]
+                    if all(i in picked for i in visible):
+                        picked[:] = [i for i in picked if i not in visible]
+                    else:
+                        picked.extend(i for i in visible if i not in picked)
+                elif e in ("bs", "ch: ", "ch:x"):
+                    if rows[cur][0] == "item":
+                        i = rows[cur][1]
+                        picked.remove(i) if i in picked else picked.append(i)
+                        if cur != selectable()[-1]:
+                            step(1)
+                elif e == "enter":
+                    if rows[cur][0] == "more":
+                        expand(rows[cur][1])
+                        continue
+                    result = list(picked) if picked else [rows[cur][1]]
+                    break
+            if result is False:
+                draw()
+    finally:
+        restore()
+    return result
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 2
+    items, groups = read_items(args[0])
+    if not items:
+        return 1
+    chosen = run(load_tabmenu(), items, groups, args[1] if len(args) > 1 else TXT["title"], args[2] if len(args) > 2 else TXT["verb"])
+    if not chosen:
+        return 1
+    for i in chosen:
+        print(items[i][1])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

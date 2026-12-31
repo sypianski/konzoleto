@@ -1,0 +1,473 @@
+# config-pad.toml — ustawienia herdr potrzebne do obsługi padem (konzoleto). Źródło prawdy: ten plik.
+# herdr nie ma include, więc `bash herdr/install.sh` (albo `python3 herdr/lib/konfig_herdr.py scal CONFIG`) wpisuje go
+# do configu użytkownika: [[keys.command]] jako blok między znacznikami „# >>> konzoleto” / „# <<< konzoleto” na końcu pliku,
+# a klawisze z [keys] poniżej dopisuje do tablic wbudowanych akcji (klawisze użytkownika zostają). Blok w configu nadpisuje
+# każda instalacja: zmieniaj ten plik, nie blok. Zmiana wiązania pada w gen_deck.py zwykle wymaga też zmiany tutaj.
+# Skrypty wołane są z $HOME/.local/bin (install.sh podmienia ścieżkę, gdy KONZOLETO_BIN wskazuje inny katalog).
+
+# Akordy pada (ctrl+alt+<litera>) dopisywane do wbudowanych akcji herdr.
+[keys]
+focus_pane_up = ["ctrl+alt+p"]
+focus_pane_left = ["ctrl+alt+b"]
+focus_pane_right = ["ctrl+alt+x"]
+focus_pane_down = ["ctrl+alt+k"]
+previous_workspace = ["ctrl+alt+v"]
+next_workspace = ["ctrl+alt+w"]
+previous_tab = ["ctrl+alt+e"]
+next_tab = ["ctrl+alt+r"]
+zoom = ["ctrl+alt+z"]
+
+[[keys.command]]
+key = "prefix+m"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu"
+description = "Jedno menu z zakładkami, start na „szybkie” (herdr-menu, lista: menu.tsv)"
+
+[[keys.command]]
+key = "prefix+f"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu komendy"
+description = "Menu, zakładka komendy i skille ze / (lista: menu.tsv)"
+
+[[keys.command]]
+key = "ctrl+alt+a"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-menu narzędzia"
+description = "To samo menu kontekstowe „narzędzia” co pod przytrzymaniem L3 (skrót bezpośredni dla pada: R1 + D-pad ↓, ctrl+alt+a); zakładka komendy ze / zostaje pod `` ` f ``"
+
+# Rezerwy na padzie (konsole-deck, 2026-11-07): akordy już są w układzie Steam Input, a klawisz wiąże się tu z „true”.
+# Podmiana akcji = zmiana type/command w danym bloku + `herdr server reload-config`, bez instalacji układu i restartu Steama.
+# Bez wiązania ESC+Ctrl+litera poleciałoby do panelu, więc zostawiaj blok i wtedy, gdy akcji nie ma.
+[[keys.command]]
+key = "ctrl+alt+y"
+type = "shell"
+command = "true"
+description = "Rezerwa: R1 + Y na padzie (nic nie robi)"
+
+[[keys.command]]
+key = "ctrl+alt+n"
+type = "shell"
+command = "true"
+description = "Rezerwa: L1 + L3 na padzie (nic nie robi)"
+
+[[keys.command]]
+key = "ctrl+alt+u"
+type = "shell"
+command = "true"
+description = "Rezerwa: R1 + L3 na padzie (nic nie robi)"
+
+[[keys.command]]
+key = "prefix+y"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu prompty"
+description = "Menu, zakładka promptów (lista: menu.tsv)"
+
+[[keys.command]]
+key = "ctrl+alt+t"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu prompty"
+description = "Menu, zakładka promptów (skrót bezpośredni dla pada: przytrzymanie Y)"
+
+[[keys.command]]
+key = "ctrl+alt+d"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu"
+description = "Menu od zakładki „szybkie” (skrót bezpośredni dla pada: przytrzymanie B)"
+
+[[keys.command]]
+key = "f10"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-zadania"
+description = "Zadania z backlogu (skrót bezpośredni dla pada: stuknięcie R3)"
+
+[[keys.command]]
+key = "f1"
+type = "popup"
+width = "80%"
+height = "88%"
+command = "$HOME/.local/bin/herdr-sciagawka"
+description = "Ściągawka skrótów pada jako karta na środku (wybór usera w selektorze ux2 konzoleto, 25 XI 2026; skrót bezpośredni dla pada: przytrzymane ≡; PC-006, PC-008, PC-009 w repo steamdeck); F1, B albo A zamyka, L1/R1 zakładki; treść: herdr/sciagawka.tsv w repo konzoleto"
+
+[[keys.command]]
+key = "prefix+b"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-zadania"
+description = "Zadania z backlogu: niezaczęte taski projektu, L1/R1 zmienia sortowanie, zaznaczone idą do panelu jako polecenie dla agenta (herdr-zadania)"
+
+[[keys.command]]
+key = "prefix+p"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-projekty"
+description = "Otwórz projekt: kolumny = grupy, L1/R1 zmienia grupę, frecency, wpisanie tekstu = fuzzy search (herdr-projekty)"
+
+[[keys.command]]
+key = "f9"
+type = "shell"
+command = "$HOME/.local/bin/herdr-menu pierwszy"
+description = "Pierwszy prompt z menu.tsv, bez Entera (skrót bezpośredni dla pada: stuknięcie Y)"
+
+[[keys.command]]
+key = "f8"
+type = "shell"
+command = "$HOME/.local/bin/herdr-wroc"
+description = "Wróć tam, skąd skoczył skok do agenta (skrót bezpośredni dla pada: L2)"
+
+[[keys.command]]
+key = "f7"
+type = "shell"
+command = "$HOME/.local/bin/herdr-nowe-okno"
+description = "Nowe okno w katalogu bieżącego pane (skrót bezpośredni dla pada: A + →)"
+
+[[keys.command]]
+key = "f6"
+type = "popup"
+width = 34
+height = 7
+command = "$HOME/.local/bin/herdr-zamknij-okno"
+description = "Zamknij okno z potwierdzeniem strzałkami (skrót bezpośredni dla pada: Y + →)"
+
+[[keys.command]]
+key = "f5"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-projekty"
+description = "Otwórz projekt (skrót bezpośredni dla pada: A + ←; to samo co prefix+p)"
+
+[[keys.command]]
+key = "f2"
+type = "shell"
+command = "$HOME/.local/bin/herdr-menu akcja split_right"
+description = "Nowy panel obok bieżącego (skrót bezpośredni dla pada: A + ↓)"
+
+[[keys.command]]
+key = "f3"
+type = "popup"
+width = 34
+height = 7
+command = "$HOME/.local/bin/herdr-menu akcja close_pane"
+description = "Zamknij panel z potwierdzeniem (skrót bezpośredni dla pada: Y + ↓)"
+
+[[keys.command]]
+key = "f4"
+type = "popup"
+width = 34
+height = 7
+command = "$HOME/.local/bin/herdr-menu akcja close_workspace"
+description = "Zamknij projekt z potwierdzeniem (skrót bezpośredni dla pada: Y + ←)"
+
+[[keys.command]]
+key = "f12"
+type = "popup"
+width = "80%"
+height = "70%"
+command = "$HOME/.local/bin/herdr-menu akcja new_project"
+description = "Załóż nowy projekt (skrót bezpośredni dla pada: A + ↑)"
+
+[[keys.command]]
+key = "ctrl+f10"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło"
+description = "Koło szybkich akcji: zestawy siatek 3×3 glifów z podpisem (bez kierunku i bez nazwy zestawu; L1/R1 zmieniają zestaw; gałka/D-pad wskazuje, A wysyła, B zamyka; treść: zakładka „koło” w menu.tsv)"
+
+[[keys.command]]
+key = "ctrl+f1"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło n prompty"
+description = "Koło „prompty” otwarte wychyleniem prawej gałki ↑ (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie)"
+
+[[keys.command]]
+key = "ctrl+f2"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło e prompty"
+description = "Koło „prompty” otwarte wychyleniem prawej gałki → (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie)"
+
+[[keys.command]]
+key = "ctrl+f3"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło s prompty"
+description = "Koło „prompty” otwarte wychyleniem prawej gałki ↓ (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie)"
+
+[[keys.command]]
+key = "ctrl+f4"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło w prompty"
+description = "Koło „prompty” otwarte wychyleniem prawej gałki ← (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie)"
+
+[[keys.command]]
+key = "ctrl+f5"
+type = "shell"
+command = "true"
+description = "Puszczenie gałki ↑ poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+f6"
+type = "shell"
+command = "true"
+description = "Puszczenie gałki → poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+f7"
+type = "shell"
+command = "true"
+description = "Puszczenie gałki ↓ poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+f8"
+type = "shell"
+command = "true"
+description = "Puszczenie gałki ← poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+shift+f9"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-menu narzędzia"
+description = "Menu kontekstowe „narzędzia” pod przytrzymaniem L3 (lewa gałka) (konsole-deck): jedna lista z grupami linki / pliki / polecenia, zaznaczanie kilku akcji naraz (herdr-narzedzia); wklej jest na R1 + X"
+
+[[keys.command]]
+key = "ctrl+shift+f3"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło n komendy"
+description = "Koło „komendy” otwarte wychyleniem lewej gałki ↑ (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie; Konsole zajmuje Ctrl+Shift+F1/F2/F10, stąd F3…F6)"
+
+[[keys.command]]
+key = "ctrl+shift+f4"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło e komendy"
+description = "Koło „komendy” otwarte wychyleniem lewej gałki → (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie; Konsole zajmuje Ctrl+Shift+F1/F2/F10, stąd F3…F6)"
+
+[[keys.command]]
+key = "ctrl+shift+f5"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło s komendy"
+description = "Koło „komendy” otwarte wychyleniem lewej gałki ↓ (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie; Konsole zajmuje Ctrl+Shift+F1/F2/F10, stąd F3…F6)"
+
+[[keys.command]]
+key = "ctrl+shift+f6"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło w komendy"
+description = "Koło „komendy” otwarte wychyleniem lewej gałki ← (konsole-deck; w otwartym kole ten klawisz przesuwa zaznaczenie; Konsole zajmuje Ctrl+Shift+F1/F2/F10, stąd F3…F6)"
+
+[[keys.command]]
+key = "alt+shift+f1"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło n praca"
+description = "Koło „praca” otwarte przytrzymanym Y i wychyleniem lewej gałki ↑ (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f2"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło e praca"
+description = "Koło „praca” otwarte przytrzymanym Y i wychyleniem lewej gałki → (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f3"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło s praca"
+description = "Koło „praca” otwarte przytrzymanym Y i wychyleniem lewej gałki ↓ (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f4"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło w praca"
+description = "Koło „praca” otwarte przytrzymanym Y i wychyleniem lewej gałki ← (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f5"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło n sesja"
+description = "Koło „sesja” otwarte przytrzymanym X i wychyleniem lewej gałki ↑ (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f6"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło e sesja"
+description = "Koło „sesja” otwarte przytrzymanym X i wychyleniem lewej gałki → (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f7"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło s sesja"
+description = "Koło „sesja” otwarte przytrzymanym X i wychyleniem lewej gałki ↓ (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "alt+shift+f8"
+type = "popup"
+width = 30
+height = 13
+command = "$HOME/.local/bin/herdr-menu koło w sesja"
+description = "Koło „sesja” otwarte przytrzymanym X i wychyleniem lewej gałki ← (konzoleto, gen_deck.py with_stick_chords)"
+
+[[keys.command]]
+key = "ctrl+shift+f7"
+type = "shell"
+command = "true"
+description = "Puszczenie lewej gałki ↑ poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+shift+f8"
+type = "shell"
+command = "true"
+description = "Puszczenie lewej gałki → poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+shift+f11"
+type = "shell"
+command = "true"
+description = "Puszczenie lewej gałki ↓ poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "ctrl+shift+f12"
+type = "shell"
+command = "true"
+description = "Puszczenie lewej gałki ← poza kołem: nic (w otwartym kole herdr-kolo zdejmuje kierunek)"
+
+[[keys.command]]
+key = "prefix+shift+o"
+type = "popup"
+width = "64%"
+height = "64%"
+description = "Dodaj istniejący katalog jako projekt i otwórz workspace"
+command = "$HOME/.local/bin/herdr-add-project"
+
+[[keys.command]]
+key = "prefix+g"
+type = "popup"
+width = "64%"
+height = "64%"
+description = "Utwórz nowe repo git + projekt herdr-plus i otwórz workspace"
+command = "$HOME/.local/bin/herdr-new-project"
+
+[[keys.command]]
+key = "prefix+enter"
+type = "shell"
+command = "$HOME/.local/bin/herdr-focus-top-agent"
+description = "Skok do agenta: zablokowany > ostatnio skończony > pracujący (bez bieżącego pane)"
+
+[[keys.command]]
+key = "ctrl+alt+l"
+type = "shell"
+command = "$HOME/.local/bin/herdr-focus-top-agent"
+description = "Skok do agenta (menu B wywołuje go przez herdr:jump_agent)"
+
+[[keys.command]]
+key = "ctrl+alt+j"
+type = "shell"
+command = "$HOME/.local/bin/herdr-skok-odpowiedz"
+description = "Skok na początek ostatniej odpowiedzi Claude Code, czyli ostatniego bloku tekstu po narzędziach (skrót bezpośredni dla pada: przytrzymanie R3)"
+
+# Szerokość sidebara z pada: L1 trzymany + prawa gałka →/← (gen_deck.py). Skrypt przepisuje sidebar_*_width w tym pliku
+# (min = max, więc wyłącza auto-skalowanie) i robi reload-config. Klawisze funkcyjne, bo liter ctrl+alt zabrakło.
+[[keys.command]]
+key = "ctrl+shift+f2"
+type = "shell"
+command = "$HOME/.local/bin/herdr-sidebar-krok +3"
+description = "Sidebar szerszy o 3 kolumny (skrót bezpośredni dla pada: L1 + prawa gałka →)"
+
+[[keys.command]]
+key = "ctrl+shift+f1"
+type = "shell"
+command = "$HOME/.local/bin/herdr-sidebar-krok -3"
+description = "Sidebar węższy o 3 kolumny (skrót bezpośredni dla pada: L1 + prawa gałka ←)"
+
+# Skróty z klawiatury komputera (TASK-2: wejścia, które na Decku mają przyciski pada)
+[[keys.command]]
+key = "prefix+x"
+type = "popup"
+width = 34
+height = 7
+command = "$HOME/.local/bin/herdr-potwierdz --prompt close_pane && $HOME/.local/bin/herdr-close-pane $HERDR_ACTIVE_PANE_ID"
+description = "Zamknij pane (z potwierdzeniem)"
+
+[[keys.command]]
+key = "prefix+/"
+type = "popup"
+width = "96%"
+height = "92%"
+command = "$HOME/.local/bin/herdr-menu szukaj"
+description = "Menu promptów, komend ze / i skilli z szukaniem: wpisz tekst, filtruje wszystkie pozycje naraz (herdr-menu szukaj)"
+
+[[keys.command]]
+key = "prefix+l"
+type = "popup"
+width = "90%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-menu narzędzia"
+description = "Ostatnie linki i komendy z rozmowy: Enter otwiera link na urządzeniu, przy którym siedzisz (Mac/MacBook/Deck), polecenia idą do schowka; X zaznacza kilka (herdr-narzedzia)"
+
+[[keys.command]]
+key = "prefix+space"
+type = "shell"
+command = "$HOME/.local/bin/herdr-focus-top-agent"
+description = "Skok do agenta z góry listy wg priorytetu: czekający na Ciebie, potem skończony, potem pracujący (to samo co prefix+enter i ctrl+alt+l)"
+
+# alt+space / alt+enter: bezpośrednie odpowiedniki prefix+space / prefix+enter (22 XI 2026), na Macu z mapowania Esc+znak w iTerm2 (iterm2-klawisze.sh).
+[[keys.command]]
+key = "alt+space"
+type = "shell"
+command = "$HOME/.local/bin/herdr-focus-top-agent"
+description = "Skok do agenta z góry listy (bez prefiksu; to samo co prefix+space)"
+
+[[keys.command]]
+key = "alt+enter"
+type = "shell"
+command = "$HOME/.local/bin/herdr-focus-top-agent"
+description = "Skok do agenta z góry listy (bez prefiksu; to samo co prefix+enter)"
+
+[[keys.command]]
+key = "prefix+k"
+type = "shell"
+command = "$HOME/.local/bin/herdr-menu akcja name_tabs"
+description = "Nazwij okna projektu jednym słowem wg ich treści (herdr-nomizilo w tle, wynik jako powiadomienie; druga kopia naraz jest blokowana)"

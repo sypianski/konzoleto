@@ -1,0 +1,6 @@
+[Unit]
+Description=sunilo: light Konsole during the day, dark at night (konzoleto)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/bin/sunilo.py

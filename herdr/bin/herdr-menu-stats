@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Raport użycia menu pod padem (dziennik: ~/.local/share/herdr-menu/usage.tsv).
+
+Użycie: herdr-menu-stats [kolumna menu, np. prompty|komendy|skille|panele|herdr] [--top N]
+
+Dziennik zapisuje herdr-tabmenu przy każdym wyborze: czas, menu, grupa, numer grupy,
+pozycja w grupie, etykieta, akcja. Menu = zakładka jednego menu (prompty, komendy, akcje; „herdr" to dawna nazwa
+zakładki akcji sprzed 4 XI 2026), a wybór z zakładki „szybkie" ma grupę „szybkie" i zakładkę źródłową. Koszt w klikach =
+ile strzałek od otwarcia zakładki (numer grupy + pozycja − 1; przy zawijaniu bywa mniej; zmiany zakładki L1/R1 nie liczone). Pozycje często używane, a ukryte
+poza pierwszą grupą lub nisko na liście, oznaczone są ▲ — to kandydaci do przeniesienia
+wyżej w menu.tsv (własna lista w ~/.config/konzoleto/menu.tsv; domyślna: herdr/menu.tsv w repo konzoleto).
+"""
+import collections
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402  (herdr/lib: gdzie leży menu.tsv)
+
+LOG =os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "herdr-menu", "usage.tsv")
+
+
+def menu_names():
+    """Menu = kolumny zakładki „menu” z listy (od 5 XI 2026 jest ich więcej niż prompty/komendy/akcje) + dawne nazwy z dziennika."""
+    names = ["herdr", "akcje"]
+    try:
+        for line in open(konzoleto_sciezki.menu_list(), encoding="utf-8"):
+            p = line.split("\t")
+            if p[0] == "menu" and len(p) > 1 and p[1] not in names:
+                names.append(p[1])
+    except OSError:
+        names += ["komendy", "prompty"]
+    return names
+
+
+def is_buried(a):
+    """Schowana = daleko od startu kursora; wybór z kolumny „często" (herdr-tabmenu) jest już tani."""
+    return a["group"] not in ("często", "szybkie") and (a["gidx"] > 0 or a["pos"] > 3)
+
+
+def main():
+    args = sys.argv[1:]
+    top = 12
+    if "--top" in args:
+        i = args.index("--top")
+        top = int(args[i + 1])
+        del args[i:i + 2]
+    only = args[0] if args else None
+
+    if not os.path.exists(LOG):
+        print(f"Brak dziennika ({LOG}) — menu jeszcze nie były używane.")
+        return
+
+    rows = []
+    for line in open(LOG, encoding="utf-8"):
+        p = line.rstrip("\n").split("\t")
+        if len(p) < 7:
+            continue
+        ts, menu, group, gidx, pos, label, action = p[:7]
+        rows.append((ts, menu, group, int(gidx) if gidx.isdigit() else 0,
+                     int(pos) if pos.isdigit() else 1, label, action))
+
+    for menu in menu_names():
+        if only and menu != only:
+            continue
+        mine = [r for r in rows if r[1] == menu]
+        if not mine:
+            continue
+        agg = collections.defaultdict(lambda: {"n": 0, "last": "", "group": "", "gidx": 0, "pos": 1})
+        for ts, _, group, gidx, pos, label, action in mine:
+            a = agg[action]
+            a["n"] += 1
+            a["label"] = label
+            if ts >= a["last"]:  # bieżące położenie = z ostatniego użycia
+                a.update(last=ts, group=group, gidx=gidx, pos=pos)
+        ranked = sorted(agg.items(), key=lambda kv: (-kv[1]["n"], kv[1]["last"]), reverse=False)[:top]
+        first_seen = min(r[0] for r in mine)[:10]
+        print(f"\n== {menu}  ({len(mine)} wyborów od {first_seen}, {len(agg)} różnych)")
+        print(f"{'':2}{'razy':>5}  {'klików':>6}  {'grupa':<16} pozycja")
+        for rank, (action, a) in enumerate(ranked, 1):
+            cost = a["gidx"] + a["pos"] - 1
+            hidden = a["n"] >= 2 and rank <= 8 and is_buried(a)
+            mark = "▲" if hidden else " "
+            print(f"{mark} {a['n']:>5}  {cost:>6}  {a['group']:<16} {a['label']}")
+        if any(a["n"] >= 2 and is_buried(a) for _, a in ranked[:8]):
+            print("  ▲ = często używane, a schowane; przenieś wyżej w menu.tsv")
+
+
+if __name__ == "__main__":
+    main()

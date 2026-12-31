@@ -1,0 +1,32 @@
+name: "Propozycja / Feature request"
+description: "Pomysł na nową funkcję albo zmianę / An idea for a new feature or change"
+title: "[Propozycja / Idea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Jaki problem chcesz rozwiązać? / What problem do you want to solve?"
+      description: "Opisz sytuację, nie od razu rozwiązanie / Describe the situation, not only the solution"
+    validations:
+      required: true
+  - type: textarea
+    id: propozycja
+    attributes:
+      label: "Jak miałoby to działać? / How should it work?"
+      description: "Np. który przycisk pada, które menu / E.g. which pad button, which menu"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatywy
+    attributes:
+      label: "Co robisz dziś zamiast tego? / What do you do instead today?"
+    validations:
+      required: false
+  - type: input
+    id: urzadzenie
+    attributes:
+      label: "Urządzenie / Device"
+      description: "Np. Steam Deck LCD/OLED, inny pad, maszyna z herdr / E.g. Steam Deck LCD/OLED, another controller, a herdr machine"
+    validations:
+      required: false

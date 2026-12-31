@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Menu pod B: kolumna najczęstszych + kafle kategorii (prompty · komendy · skille · … · więcej; ←/→ kolumna, L1/R1 kategoria),
+# pozycje ↑/↓, bez przewijania w pionie; siatkę układa herdr-menu-siatka (silnik herdr-tabmenu), lista: menu.tsv (własna w ~/.config/konzoleto/, domyślna w herdr/; kolejność szukania w herdr/lib/sciezki.sh).
+# HERDR_MENU_STARE=1 = dawny układ (jedna kolumna na kategorię).
+# Użycie: herdr-menu [zakładka|pierwszy|akcja NAZWA]
+#   kategoria nazwa kategorii z menu.tsv (prompty, komendy, skille, panele, …), na jej pierwszej pozycji kursor startuje (bez argumentu: najczęstsze)
+#   skrot N   prompt nr N z skroty.tsv (dla skrótów z nakładki, bez menu)
+#   pierwszy  pierwsza pozycja kolumny prompty, bez Entera i bez menu (stuknięcie Y: f9)
+#   szukaj    z klawiatury: to samo menu, ale od razu przyjmuje tekst — wpisanie filtruje (fuzzy) pozycje wszystkich kategorii naraz
+#             (prompty, komendy ze /, skille, akcje); strzałki/Tab nawigują, Backspace kasuje, Esc czyści zapytanie, drugi Esc zamyka
+#   narzędzia  pod przytrzymaniem L3 (ctrl+shift+f9): jedna lista z grupami linki / pliki / polecenia i zaznaczaniem kilku akcji
+#             naraz (herdr-narzedzia); wklejanie jest poza menu, na padzie R1 + X
+#             Link, Otwórz na Decku i Kopiuj komendę idą przez herdr-wybierak (pozycje w 3 liniach, panel pełnej treści, X zaznacza kilka, A zatwierdza); wysyłka na Decka w tle (herdr-wyslij: powiadomienia + dziennik)
+#   koło [n|e|s|w] [zestaw]  koło szybkich akcji (herdr-kolo, zestawy z zakładki „koło”; z nazwą zestawu tylko on, bez nazwy L1/R1
+#             przełączają; popup pod ctrl+f1…f4 = wychylenie prawej gałki (prompty), ctrl+shift+f1…f4 = lewej (komendy));
+#             akcja jak w menu: tekst, herdr:…, klawisze:…
+#   akcja     akcja herdr z case niżej, bez menu (akordy A/Y + D-pad: f2 split_right, f3 close_pane, f4 close_workspace, f12 new_project)
+# Skróty: prefix+m i ctrl+alt+d (przytrzymanie B), ctrl+alt+a (komendy), ctrl+alt+t (prompty).
+# Typ pozycji wynika z jej akcji w liście: `herdr:nazwa` = akcja herdr (case niżej), `klawisze:K…` = klawisze do panelu,
+# reszta = tekst do panelu (… na końcu = bez Entera; szczegóły w nagłówku menu.tsv).
+# Środowisko z popupu: HERDR_ACTIVE_PANE_ID (pane, z którego otwarto menu).
+set -u
+
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}  # skróty type=shell mają PATH serwera bez ~/.local/bin
+PANE=${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}
+BIN="$HOME/.local/bin"  # zainstalowane polecenia (herdr/install.sh linkuje tu herdr/bin); celowo nie katalog skryptu, patrz CLAUDE.md
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+. "$(dirname "$(readlink -f "$0")")/../../wspolne/jezyk.sh"   # KONZOLETO_JEZYK=pl|en (TASK-22)
+# Teksty widoczne w popupach: HM_T_* po polsku, HM_E_* po angielsku; jezyk_wybierz HM kopiuje angielskie przy KONZOLETO_JEZYK=en.
+HM_T_KIMI_BRAK='Kimi: brak odpowiednika'
+HM_E_KIMI_BRAK='Kimi: no equivalent'
+HM_T_BRAK_KARTY='Brak karty w tę stronę'
+HM_E_BRAK_KARTY='No tab in that direction'
+HM_T_BRAK_TIKETILO='Brak tiketilo-herdr w %s (repo tiketilo, bin/tiketilo-herdr)'
+HM_E_BRAK_TIKETILO='tiketilo-herdr is missing in %s (tiketilo repo, bin/tiketilo-herdr)'
+HM_T_NAZWA_PANE='Nowa nazwa pane: '
+HM_E_NAZWA_PANE='New pane name: '
+HM_T_NAZWA_KARTY='Nowa nazwa karty: '
+HM_E_NAZWA_KARTY='New tab name: '
+HM_T_NAZWA_PROJEKTU='Nowa nazwa workspace: '
+HM_E_NAZWA_PROJEKTU='New workspace name: '
+HM_T_ZAMKNIJ_PANE='Zamknąć pane? › '
+HM_E_ZAMKNIJ_PANE='Close the pane? › '
+HM_T_ZAMKNIJ_KARTE='Zamknąć kartę? › '
+HM_E_ZAMKNIJ_KARTE='Close the tab? › '
+HM_T_ZAMKNIJ_PROJEKT='Zamknąć projekt? › '
+HM_E_ZAMKNIJ_PROJEKT='Close the project? › '
+jezyk_wybierz HM
+LIST=$(konzoleto_menu_list)  # HERDR_MENU_LIST → ~/.config/konzoleto/ → <repo>/private/ → default in herdr/ (lib/sciezki.sh)
+TABMENU=${HERDR_TABMENU:-$BIN/herdr-tabmenu}
+
+if [ "${1:-}" = pierwszy ]; then
+  action=$(awk -F'\t' '$1 == "menu" && $2 == "prompty" && $3 != "-" && !/^#/ { print $NF; exit }' "$LIST")  # akcja = ostatnie pole wiersza
+  if [ -n "$action" ]; then  # stuknięcie omija menu, więc samo dopisuje się do dziennika użycia (jak herdr-tabmenu)
+    logdir="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu"
+    mkdir -p "$logdir" && printf '%s\tprompty\tstuknięcie Y\t0\t1\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$action" "$action" "$(konzoleto_urzadzenie)" >>"$logdir/usage.tsv"
+    [[ "$action" == herdr:* || "$action" == klawisze:* || "$action" == *… ]] || action+="…"  # tekst bez Entera: user dopisuje/zatwierdza sam
+  fi
+elif [ "${1:-}" = skrot ]; then  # akord alt+N: tekst z skroty.tsv (numer<TAB>etykieta<TAB>tekst) idzie do panelu jak pozycja menu
+  IFS=$'\t' read -r _ label action < <(awk -F'\t' -v n="${2:-}" '!/^#/ && $1 == n { print; exit }' "$(konzoleto_skroty_tsv)")
+  if [ -n "${action:-}" ]; then
+    logdir="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu"
+    mkdir -p "$logdir" && printf '%s\tskrót\talt+%s\t0\t%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$2" "$2" "$label" "$action" "$(konzoleto_urzadzenie)" >>"$logdir/usage.tsv"
+  fi
+  action=${action:-}
+elif [ "${1:-}" = koło ]; then
+  IFS=$'\t' read -r set label action < <("$BIN/herdr-kolo" "$LIST" "${2:-}" "${3:-}")  # bez wyboru: pusto, koniec niżej
+  if [ -n "${action:-}" ]; then
+    logdir="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu"
+    mkdir -p "$logdir" && printf '%s\tkoło\t%s\t0\t1\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$set" "$label" "$action" "$(konzoleto_urzadzenie)" >>"$logdir/usage.tsv"
+  fi
+  action=${action:-}
+elif [ "${1:-}" = narzędzia ]; then
+  exec "$BIN/herdr-narzedzia"   # jedna lista z grupami (linki, pliki, polecenia), zaznaczanie kilku akcji naraz
+elif [ "${1:-}" = akcja ]; then
+  action="herdr:${2:-}"
+  konzoleto_dziennik zdarzenie "${2:-}" "${2:-}" "zdarzenie:${2:-}"   # akcja nie „herdr:…”, żeby nie zmieniać frecency menu B; akordy A/X + D-pad (f2 f3 f4 f12): nauka w ściągawce pada
+elif [ "${1:-}" = szukaj ]; then
+  action=$("$BIN/herdr-menu-siatka" "$LIST" "" --szukaj) || exit 0
+else
+  if [ -n "${HERDR_MENU_STARE:-}" ]; then  # wyjście awaryjne: dawna siatka kolumn wprost z menu.tsv
+    action=$("$TABMENU" "$LIST" "menu › " "${1:-}") || exit 0
+  else
+    action=$("$BIN/herdr-menu-siatka" "$LIST" "${1:-}") || exit 0
+  fi
+fi
+[ -z "$action" ] && exit 0
+
+# Tekst do panelu. Kończący się … trafia bez Entera, ze spacją na końcu (można od razu pisać/dyktować dalej);
+# bez spacji, gdy kończy się na / (np. „użyj /…” — dalej idzie nazwa skilla), jest „?” (pomoc) albo „!” (tryb bash),
+# bo spacja by przeszkadzała; pozycja „spacja” to sam „ …”.
+send_text() {
+  local text=$1
+  if [[ "$text" == *… ]]; then
+    text=${text%…}
+    [[ "$text" == */ || "$text" == *" " || "$text" == "?" || "$text" == "!" ]] || text+=" "
+    "$HERDR" pane send-text "$PANE" "$text" >/dev/null
+  else
+    "$HERDR" pane send-text "$PANE" "$text" >/dev/null
+    sleep 0.15  # daj TUI (podpowiedzi komend) chwilę na przyjęcie tekstu przed Enterem
+    "$HERDR" pane send-keys "$PANE" Enter >/dev/null
+  fi
+}
+
+case "$action" in
+  herdr:*) ;;                                                     # akcje herdr: case niżej
+  klawisze:*) read -r -a keys <<<"${action#klawisze:}"; "$HERDR" pane send-keys "$PANE" "${keys[@]}" >/dev/null; exit 0 ;;
+  *)
+    # Komenda (/…) do panelu z Kimi Code: przepisz na jej odpowiednik (kimi-mapa.tsv) albo powiedz, że go nie ma.
+    # Agenta pyta się tylko przy komendach, żeby zwykłe prompty nie czekały na dodatkowe zapytanie do herdr.
+    if [[ "$action" == /* ]] && [ "$("$HERDR" pane current --pane "$PANE" 2>/dev/null | jq -r '.result.pane.agent // empty' 2>/dev/null)" = kimi ]; then
+      if ! przetlumaczone=$(konzoleto_kimi_tlumacz "$action"); then
+        "$HERDR" notification show "$HM_T_KIMI_BRAK" --body "${action%…}" --position top-right --sound none >/dev/null 2>&1
+        exit 0
+      fi
+      action=$przetlumaczone
+    fi
+    send_text "$action"; exit 0 ;;
+esac
+action=${action#herdr:}
+
+info=$("$HERDR" pane current --pane "$PANE" 2>/dev/null)
+WS=$(jq -r '.result.pane.workspace_id' <<<"$info")
+TAB=$(jq -r '.result.pane.tab_id' <<<"$info")
+CWD=$(jq -r '.result.pane.foreground_cwd // .result.pane.cwd' <<<"$info")
+
+ask() { read -r -p "$1" ans; printf '%s' "$ans"; }
+
+# Potwierdzenie (herdr-potwierdz): strzałki/A, Esc i stuknięcie B zamykają bez akcji. Domyślnie „Nie”.
+confirm() { "$BIN/herdr-potwierdz" "${1% › }"; }
+
+# Skrót na Decku po zamknięciu popupu. Jako jednostka systemd --user (timer 0,4 s), bo zwykłe tło (setsid, nohup) ginie razem
+# z popupem: herdr sprząta jego procesy, więc skrót nie dochodził, gdy popup zamykał się od razu po akcji.
+deck_key() {
+  if konzoleto_local; then
+    systemd-run --user --quiet --on-active=0.4s --timer-property=AccuracySec=10ms \
+      env DISPLAY="${DISPLAY:-:1}" xdotool key --clearmodifiers "$1" >/dev/null 2>&1
+    return
+  fi
+  systemd-run --user --quiet --on-active=0.4s --timer-property=AccuracySec=10ms \
+    ssh -o ConnectTimeout=5 -o BatchMode=yes "${KONZOLETO_DECK_HOST:-deck}" env DISPLAY=:1 xdotool key --clearmodifiers "$1" >/dev/null 2>&1
+}
+
+# Przenosi pane do sąsiedniej karty (-1 lewa, 1 prawa) jako split w prawo i wyrównuje (jak prefix+< / prefix+>)
+move_to_tab() {
+  local target
+  target=$("$HERDR" tab list --workspace "$WS" | jq -r --arg cur "$TAB" --argjson d "$1" '
+    [.result.tabs[].tab_id] as $a | (($a | index($cur)) + $d) as $i
+    | if $i >= 0 and $i < ($a | length) then $a[$i] else empty end')
+  [ -z "$target" ] && { echo "$HM_T_BRAK_KARTY"; sleep 1; return; }
+  "$HERDR" pane move "$PANE" --tab "$target" --split right --focus >/dev/null && sleep 0.3 && "$BIN/herdr-equalize"
+}
+
+case "$action" in
+  paste)         # popup siedzi w oknie Konsole, więc wklejamy dopiero po jego zamknięciu (jak deck_key: timer systemd --user);
+                 # herdr-wklej: Ctrl+Shift+V, a przy pustym schowku Decka ostatni bufor tmux; ślad w ~/.local/share/herdr-menu/wklej.log
+                 systemd-run --user --quiet --on-active=0.4s --timer-property=AccuracySec=10ms --setenv=KONZOLETO_DISPLAY="${DISPLAY:-:1}" \
+                   ${KONZOLETO_DECK_HOST:+--setenv="KONZOLETO_DECK_HOST=$KONZOLETO_DECK_HOST"} "$BIN/herdr-wklej" >/dev/null 2>&1 ;;
+  font_bigger|font_smaller)  # czcionkę zmienia samo Konsole (Ctrl+= / Ctrl+-), więc skrót idzie na Decka po zamknięciu popupu, jak paste
+                 k=$([ "$action" = font_bigger ] && echo ctrl+equal || echo ctrl+minus)
+                 deck_key "$k" ;;
+  open_project)  exec "$BIN/herdr-projekty" ;;
+  tasks)         exec "$BIN/herdr-zadania" ;;           # niezaczęte taski backlogu → zaznacz → polecenie dla agenta do panelu
+  tiket)         # szybki tiket (osobne repo tiketilo, skrypt podlinkowany do ~/.local/bin): projekt panelu wybrany z góry
+                 [ -x "$BIN/tiketilo-herdr" ] && exec "$BIN/tiketilo-herdr"
+                 printf "$HM_T_BRAK_TIKETILO\n" "$BIN"; sleep 2 ;;
+  open_deck)     exec "$BIN/herdr-apertilo" "$CWD" "$PANE" ;;   # PDF/EPUB z rozmowy i katalogu pane'a → KOReader na Decku
+  open_link)     exec "$BIN/herdr-ligilo" "$PANE" ;;    # linki z rozmowy w panelu → Vivaldi na Decku
+  copy_cmd)      exec "$BIN/herdr-kopiilo" "$PANE" ;;   # polecenia zaproponowane przez sesję → schowek (OSC 52)
+  name_tabs)     "$BIN/herdr-nomizilo" --tlo "$WS" ;;     # w tle; karty → jedno słowo wg treści (LLM), wynik jako powiadomienie herdr
+  new_project)   exec "$BIN/herdr-new-project" ;;
+  add_project)   exec "$BIN/herdr-add-project" ;;
+  split_right)   "$HERDR" pane split "$PANE" --direction right --focus >/dev/null && sleep 0.1 && "$BIN/herdr-equalize" ;;
+  new_tab)       "$HERDR" tab create --workspace "$WS" --cwd "$(konzoleto_katalog_karty "$WS" "$CWD")" --focus >/dev/null ;;
+  new_workspace) "$HERDR" workspace create --cwd "$CWD" --focus >/dev/null ;;
+  pane_to_tab)   "$HERDR" pane move "$PANE" --new-tab --focus >/dev/null ;;
+  equalize)      "$BIN/herdr-equalize" ;;
+  wyczysc)       "$HERDR" pane send-text "$PANE" $'\x0c' >/dev/null ;;   # Ctrl+L (dawne przytrzymanie ≡, PC-006); send-keys nie zna Ctrl+L
+  zoom)          "$HERDR" pane zoom "$PANE" >/dev/null ;;
+  swap_left)     "$HERDR" pane swap --pane "$PANE" --direction left >/dev/null ;;
+  swap_right)    "$HERDR" pane swap --pane "$PANE" --direction right >/dev/null ;;
+  resize_left)   "$HERDR" pane resize --pane "$PANE" --direction left >/dev/null ;;
+  resize_right)  "$HERDR" pane resize --pane "$PANE" --direction right >/dev/null ;;
+  move_tab_left)  move_to_tab -1 ;;
+  move_tab_right) move_to_tab 1 ;;
+  pane_to_workspace) "$HERDR" pane move "$PANE" --new-workspace --focus >/dev/null ;;
+  rename_pane)   name=$(ask "$HM_T_NAZWA_PANE"); [ -n "$name" ] && "$HERDR" pane rename "$PANE" "$name" >/dev/null ;;
+  jump_back)     "$HERDR" plugin action invoke jump-back --plugin herdr-navigator ;;
+  jump_agent)    # skok do agenta, który czeka (herdr-focus-top-agent); dopiero po zamknięciu popupu, jak paste (fokus pane'a pod popupem)
+                 systemd-run --user --quiet --on-active=0.4s --timer-property=AccuracySec=10ms "$BIN/herdr-focus-top-agent" >/dev/null 2>&1 ;;
+  navigator_side) "$HERDR" plugin action invoke open-side --plugin herdr-navigator ;;
+  quick_actions) "$HERDR" plugin action invoke quick-actions --plugin cloudmanic.herdr-plus ;;
+  flock)         "$HERDR" plugin action invoke open --plugin flock.farm ;;
+  btop)          exec btop ;;
+  reload_config) "$HERDR" server reload-config && sleep 1 ;;
+  rename_tab)    name=$(ask "$HM_T_NAZWA_KARTY"); [ -n "$name" ] && "$HERDR" tab rename "$TAB" "$name" >/dev/null ;;
+  rename_workspace) name=$(ask "$HM_T_NAZWA_PROJEKTU"); [ -n "$name" ] && "$HERDR" workspace rename "$WS" "$name" >/dev/null ;;
+  navigator)     "$HERDR" plugin action invoke open --plugin herdr-navigator ;;
+  close_pane)    confirm "$HM_T_ZAMKNIJ_PANE" && "$BIN/herdr-close-pane" "$PANE" ;;
+  close_tab)     confirm "$HM_T_ZAMKNIJ_KARTE" && "$HERDR" tab close "$TAB" >/dev/null ;;
+  close_workspace) confirm "$HM_T_ZAMKNIJ_PROJEKT" && "$HERDR" workspace close "$WS" >/dev/null ;;
+esac

@@ -1,0 +1,19 @@
+# Butiko entry for rado (mouse wheel from the left stick, tap of R2) from the konzoleto repo: daemons/rado. The id is the
+# one the store has always used for it. Copied to ~/.config/butiko/apps.d/ by the recipe unless rado on that Deck is managed
+# from another source; details: saltilo-deck.toml next to it.
+[[app]]
+id = "rado-deck"
+name = "Rado"
+blurb = "Przewijanie lewą gałką"
+blurb_en = "Scrolling with the left stick"
+desc = "W Konsole lewa gałka z przytrzymanym R2 przewija jak kółko myszy: im mocniej ją wychylisz, tym szybciej. Krótkie stuknięcie R2 skacze do agenta, który czeka."
+desc_en = "In Konsole the left stick scrolls like a mouse wheel while you hold R2: the further you push it, the faster it goes. A short tap on R2 jumps to the agent that is waiting."
+color = "#83a598"
+kind = "nakladki"
+source = "git"
+repo = "https://github.com/sypianski/konzoleto.git"
+branch = "master"
+channel = "tags"
+path = "~/src/konzoleto"
+paths = ["daemons/rado", "wspolne", "butiko"]
+install = "@butiko/nakladka.sh"

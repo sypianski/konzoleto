@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Wybierak projektów herdr-plus pod pad: grupy to kolumny, L1/R1 zmienia grupę, kolejność wg frecency.
+
+Użycie: herdr-projekty [--tsv]     (--tsv: tylko wypisz siatkę, bez menu)
+Zastępuje przeglądarkę projektów wtyczki (prefix+p, „Otwórz projekt" w herdr-menu). Silnik rysujący to
+herdr-tabmenu: ←/→ albo L1/R1 (ctrl+alt+f/o) = sąsiednia kolumna, ↑/↓ = wiersz, Enter = otwórz, Esc = wyjście.
+Enter w pierwszych 0,7 s po otwarciu jest ignorowany (puszczenie A po A + ← wysyłało Enter i popup od razu wybierał pierwszy projekt).
+Wpisanie tekstu włącza fuzzy search po wszystkich projektach naraz (jedna lista wyników z grupą w nawiasie);
+Esc czyści zapytanie, drugi Esc wychodzi. Tryb szukania włącza zmienna HERDR_TABMENU_SEARCH=1 (inne menu jej nie mają).
+Musi działać jako popup herdr: tylko tam L1/R1 docierają do programu jako zwykłe klawisze (zoomed pane wtyczki
+dostaje je dopiero po herdr, który zamienia je na przełączanie kart).
+
+Układ (wybór z selektora 2026-11-07): pierwsza kolumna „ostatnie" = RECENT_N najczęstszych wg frecency, BEZ otwartych
+workspace'ów (kursor startuje na pierwszym, Enter otwiera najczęstszy). Dalej kafle kategorii w kolejności sumy punktów:
+nagłówek „KATEGORIA · liczba", najwyżej TILE_N projektów z punktami >= TILE_MIN i wiersz „więcej ▸ N". Kafle są upakowane
+w kolumny po (wysokość okna − 5) wierszy, kilka kategorii w jednej. Enter na „więcej ▸" otwiera pełną listę kategorii
+(alfabetycznie, kolumnami, najczęstsze pogrubione), Esc wraca do głównego widoku na ten wiersz. L1/R1 (dyrektywa `#! skok`
+w herdr-tabmenu) przeskakują od kategorii do kategorii w kolejności na ekranie. „●" = workspace o tej nazwie już stoi
+(Enter przełącza). Przed nazwą ikona emoji z `project_icon_for_pwd` (hook herdr-pane-label.sh; ikona zapasowa 💻 = brak,
+w tym macbook, który ma ją jawnie). Wszystkie projekty są też w ukrytej grupie do szukania (wpisanie tekstu).
+Wiersze do herdr-tabmenu: kolumna, etykieta, akcja, kategoria; znaki sterujące etykiety opisane w herdr-tabmenu (render_cell).
+
+Frecency: ~/.local/share/herdr-menu/projekty-frecency.tsv (nazwa<TAB>epoch…, do 50 wpisów), te same
+przedziały co fish `menu_frecency` (1 h = 1, 1 d = 0,75, 3 d = 0,5, 7 d = 0,25, starsze 0,1). Otwarte workspace'y
+są dopisywane przy każdym uruchomieniu (co najwyżej raz na 5 min), więc historia zaczyna się od razu.
+
+Otwarcie projektu robi `herdr-plus open NAZWA`, gdy wtyczka ma tę podkomendę (karty i panele jak w jej pickerze); bez wtyczki albo
+bez podkomendy powstaje zwykły workspace w katalogu projektu.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import unicodedata
+
+HOME = os.path.expanduser("~")
+CFG = os.environ.get("HERDR_PLUGIN_CONFIG_DIR") or f"{HOME}/.config/herdr/plugins/config/cloudmanic.herdr-plus"
+HERDR = os.environ.get("HERDR_BIN_PATH") or "herdr"
+TABMENU = os.path.join(os.path.dirname(os.path.realpath(__file__)), "herdr-tabmenu")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME", f"{HOME}/.local/share"), "herdr-menu")
+FRECENCY = os.path.join(DATA, "projekty-frecency.tsv")
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
+
+TXT = konzoleto_sciezki.Teksty({
+    "more": ("więcej ▸ %d", "more ▸ %d"),
+    "prompt": ("projekt › ", "project › "),
+    "no_dir": ("nie ma katalogu %s", "there is no directory %s"),
+    "open_failed": ("nie udało się otworzyć projektu", "could not open the project"),
+    "no_projects": ("nie ma jeszcze projektów; dodaj pierwszy: „Nowy projekt” albo „Dodaj katalog” w menu. Lista: ",
+                    "no projects yet; add the first one with \"New project\" or \"Add a directory\" in the menu. List: "),
+})
+RECENT_COL = "ostatnie"     # key; shown through konzoleto_sciezki.kategoria (herdr-tabmenu), like NO_GROUP
+RECENT_N = 18          # tyle pozycji w kolumnie „ostatnie" (bez otwartych workspace'ów), mieści się w jednej kolumnie
+TILE_MIN = 0.5         # od ilu punktów frecency projekt trafia na listę najczęstszych swojej kategorii
+TILE_N = 8             # najwyżej tyle najczęstszych pod nagłówkiem kategorii
+HIDDEN_COL = "\x01szukaj"   # grupa tylko do szukania: wszystkie projekty, bez kolumny
+NO_GROUP = "bez grupy"
+MAX_ENTRIES = 50
+MIN_INTERVAL = 300     # automatyczny wpis nie częściej niż co 5 min
+
+BUCKETS = ((3600, 1.0), (86400, 0.75), (259200, 0.5), (604800, 0.25))   # reszta: 0,1
+
+
+def load_projects():
+    """Lista (nazwa, grupa, working_dir)."""
+    projects = []
+    for path in sorted(glob.glob(os.path.join(CFG, "projects", "*.toml"))):
+        try:
+            with open(path, "rb") as f:
+                d = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        name = str(d.get("name", "")).strip()
+        if name:
+            projects.append((name, str(d.get("group", "")).strip() or NO_GROUP,
+                             str(d.get("working_dir", "")).strip().replace("~", HOME, 1)))
+    return projects
+
+
+def open_workspaces():
+    """label -> workspace_id (pierwszy o danej nazwie); pusty słownik, gdy herdr nie odpowiada."""
+    try:
+        r = subprocess.run([HERDR, "workspace", "list"], capture_output=True, text=True, timeout=5)
+        ws = json.loads(r.stdout)["result"]["workspaces"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return {}
+    out = {}
+    for w in ws:
+        out.setdefault(w.get("label", ""), w.get("workspace_id", ""))
+    return out
+
+
+def load_frecency():
+    data = {}
+    try:
+        with open(FRECENCY, encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if p[0]:
+                    data[p[0]] = [int(x) for x in p[1:] if x.isdigit()]
+    except OSError:
+        pass
+    return data
+
+
+def save_frecency(data):
+    os.makedirs(DATA, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=DATA, prefix=".projekty-frecency.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        for name, stamps in data.items():
+            f.write("\t".join([name] + [str(t) for t in stamps]) + "\n")
+    os.replace(tmp, FRECENCY)
+
+
+def record(data, name, auto):
+    """Dopisuje wizytę; auto=True (seed z otwartych workspace'ów) respektuje MIN_INTERVAL."""
+    now = int(time.time())
+    stamps = data.setdefault(name, [])
+    if auto and stamps and now - stamps[-1] < MIN_INTERVAL:
+        return False
+    stamps.append(now)
+    del stamps[:-MAX_ENTRIES]
+    return True
+
+
+def score(stamps, now):
+    total = 0.0
+    for t in stamps:
+        age = now - t
+        total += next((w for limit, w in BUCKETS if age < limit), 0.1)
+    return total
+
+
+def dw(s):
+    """Szerokość w komórkach terminala (kopia z herdr-tabmenu): emoji = 2, znak + VS16 = 2, sekwencja ZWJ = 2."""
+    if s.isascii():
+        return len(s)
+    n, last, join = 0, 0, False
+    for ch in s:
+        if ch == "\ufe0f":
+            if last == 1:
+                n, last = n + 1, 2
+            continue
+        if ch == "\u200d":
+            join = True
+            continue
+        if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue
+        if join:
+            join, last = False, 0
+            continue
+        last = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        n += last
+    return n
+
+
+def load_icons(projects):
+    """Nazwa -> ikona emoji: ta sama funkcja bash co dla sidebaru (project_icon_for_pwd w herdr-pane-label.sh), jeden proces.
+    Ikona zapasowa (💻 = „brak własnej”) daje pusty wynik; ikony o szerokości innej niż 2 odpadają, żeby kolumny się nie rozjeżdżały."""
+    hook = konzoleto_sciezki.outside_file("icon-map.path", "HERDR_ICON_MAP")
+    if not hook:
+        return {}
+    script = ('source <(sed -n "/^project_icon_for_pwd()/,/^}/p" "$1"); '
+              'while IFS= read -r d; do project_icon_for_pwd "$d"; printf "\\n"; done')
+    try:
+        r = subprocess.run(["bash", "-c", script, "icons", hook], input="\n".join(p[2] for p in projects) + "\n",
+                           capture_output=True, text=True, timeout=10)
+        out = r.stdout.split("\n")
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    icons = {}
+    for p, ic in zip(projects, out):
+        ic = ic.strip()
+        if ic and ic != "💻" and dw(ic) == 2:
+            icons[p[0]] = ic
+    return icons
+
+
+def label_of(name, opened, icons, bold=False):
+    """Etykieta wiersza dla herdr-tabmenu: [pogrubienie]ZNACZNIK+IKONA(5 komórek) \x1f nazwa."""
+    orn = ("● " if name in opened else "  ") + (icons[name] + " " if name in icons else "   ")
+    return ("\x02" if bold else "") + orn + "\x1f" + name
+
+
+def term_body():
+    """Liczba wierszy kolumny w pickerze (jak w herdr-tabmenu: wysokość okna − 5); 20, gdy nie ma terminala."""
+    try:
+        fd = os.open("/dev/tty", os.O_RDONLY)
+        try:
+            return max(1, os.get_terminal_size(fd)[1] - 5)
+        finally:
+            os.close(fd)
+    except OSError:
+        return 20
+
+
+def build_grid(projects, data, opened, icons, body):
+    """Wiersze (kolumna, etykieta, akcja, kategoria). Kolumna „ostatnie" (najczęstsze spoza otwartych), potem kafle
+    kategorii (nagłówek + najczęstsze + „więcej ▸”) upakowane w kolumny po `body` wierszy; ukryta grupa do szukania."""
+    now = int(time.time())
+    sc = {p[0]: score(data.get(p[0], []), now) for p in projects}
+
+    def key(p):
+        return (-sc[p[0]], p[0].lower())
+
+    rows = []
+    recent = [p for p in sorted(projects, key=key) if sc[p[0]] > 0 and p[0] not in opened][:RECENT_N]
+    rows += [(RECENT_COL, label_of(p[0], opened, icons), p[0], p[1]) for p in recent]
+
+    cats = {}
+    for p in projects:
+        cats.setdefault(p[1], []).append(p)
+    order = sorted(cats, key=lambda g: (g == NO_GROUP, -sum(sc[p[0]] for p in cats[g]), g.lower()))
+    tiles = []                                   # kolumny kafli: lista wierszy (etykieta, akcja, kategoria)
+    for g in order:
+        members = sorted(cats[g], key=key)
+        top = [p for p in members if sc[p[0]] >= TILE_MIN][:TILE_N]
+        block = [("\x03%s · %d" % (g.upper(), len(members)), "-", g)]
+        block += [(label_of(p[0], opened, icons), p[0], g) for p in top]
+        if len(members) > len(top):
+            block.append(("\x04" + TXT["more"] % (len(members) - len(top)), "@więcej:" + g, g))
+        i = next((k for k, t in enumerate(tiles) if body - len(t) >= len(block) + 1), None)
+        if i is None:
+            tiles.append([])
+            i = len(tiles) - 1
+        if tiles[i]:
+            tiles[i].append(("-", "-", ""))
+        tiles[i] += block
+    for k, t in enumerate(tiles):
+        rows += [(" " * (k + 1), lab, act, cat) for lab, act, cat in t]       # kolumny bez nagłówka: unikalne spacje
+    rows += [(HIDDEN_COL, label_of(p[0], opened, icons), p[0], p[1]) for p in sorted(projects, key=lambda p: p[0].lower())]
+    return rows
+
+
+def full_rows(g, projects, data, opened, icons):
+    """Pełna lista kategorii g: alfabetycznie, najczęstsze (punkty >= TILE_MIN) pogrubione."""
+    now = int(time.time())
+    return [(f"{g} · a–z", label_of(p[0], opened, icons, score(data.get(p[0], []), now) >= TILE_MIN), p[0], g)
+            for p in sorted((p for p in projects if p[1] == g), key=lambda p: p[0].lower())]
+
+
+def pick(rows, directives=(), at=None, name="projekty"):
+    with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False, encoding="utf-8") as f:
+        f.write("".join("#! %s\n" % d for d in directives))
+        f.write("\n".join("\t".join(r) for r in rows) + "\n")
+        path = f.name
+    try:
+        env = dict(os.environ, HERDR_TABMENU_SEARCH="1", HERDR_TABMENU_GRACE="0.7")
+        if at:
+            env["HERDR_TABMENU_AT"] = at
+        r = subprocess.run([sys.executable, TABMENU, path, TXT["prompt"], name], stdout=subprocess.PIPE, text=True, env=env)
+    finally:
+        os.unlink(path)
+    return r.stdout.strip()
+
+
+def plugin_bin():
+    found = sorted(glob.glob(f"{HOME}/.config/herdr/plugins/github/cloudmanic.herdr-plus-*/bin/herdr-plus"))
+    return found[0] if found else None
+
+
+def fail(msg):
+    print("herdr-projekty: " + msg, file=sys.stderr)
+    time.sleep(4)          # popup zamyka się z końcem procesu, więc daj przeczytać
+    return 1
+
+
+def open_plain(name, folder):
+    """Without herdr-plus (or with a build that has no `open`): a workspace in the project's directory, without its saved tabs."""
+    if not os.path.isdir(folder):
+        return fail(TXT["no_dir"] % folder)
+    r = subprocess.run([HERDR, "workspace", "create", "--cwd", folder, "--label", name, "--focus"], capture_output=True, text=True)
+    return fail(r.stderr.strip() or TXT["open_failed"]) if r.returncode else 0
+
+
+def open_project(name, opened, folder=""):
+    if name in opened:
+        subprocess.run([HERDR, "workspace", "focus", opened[name]], stdout=subprocess.DEVNULL)
+        return 0
+    binary = plugin_bin()
+    if not binary:
+        return open_plain(name, folder)
+    env = dict(os.environ, HERDR_PLUGIN_CONFIG_DIR=CFG)
+    env.setdefault("HERDR_SOCKET_PATH", f"{HOME}/.config/herdr/herdr.sock")
+    r = subprocess.run([binary, "open", name], env=env, capture_output=True, text=True)
+    if r.returncode:
+        if "a herdr plugin" in r.stderr:             # the released plugin has no `open` subcommand
+            return open_plain(name, folder)
+        return fail(r.stderr.strip() or TXT["open_failed"])
+    return 0
+
+
+def main():
+    projects = load_projects()
+    if not projects:
+        return fail(TXT["no_projects"] + os.path.join(CFG, "projects"))
+    opened = open_workspaces()
+    data = load_frecency()
+    names = {p[0] for p in projects}
+    changed = False
+    for label in opened:
+        if label in names:
+            changed |= record(data, label, auto=True)
+    if changed:
+        save_frecency(data)
+
+    icons = load_icons(projects)
+    rows = build_grid(projects, data, set(opened), icons, term_body())
+    if "--tsv" in sys.argv:
+        print("\n".join("\t".join(r) for r in rows))
+        return 0
+
+    at = None
+    while True:
+        name = pick(rows, ["skok", "bez-często"], at)
+        if not name:
+            return 0
+        if not name.startswith("@więcej:"):
+            break
+        at = name                                          # Esc w pełnej liście wraca na ten wiersz „więcej ▸"
+        name = pick(full_rows(name.split(":", 1)[1], projects, data, set(opened), icons), ["bez-często"], None, "projekty-pelna")
+        if name:
+            break
+    record(data, name, auto=False)
+    save_frecency(data)
+    return open_project(name, opened, next((p[2] for p in projects if p[0] == name), ""))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

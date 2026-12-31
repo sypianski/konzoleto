@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Nowe okno (karta herdr) w katalogu bieżącego pane — F7 = R5 na padzie (konsole-deck/steam-input/gen_deck.py).
+# To samo co „Nowe okno” w herdr-menu. Serwer herdr ma okrojony PATH, więc jawny HERDR.
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
+PANE=${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+konzoleto_dziennik zdarzenie nowe-okno nowe-okno zdarzenie:nowe-okno   # nauka w ściągawce pada (herdr-sciagawka)
+info=$("$HERDR" pane current --pane "$PANE" 2>/dev/null) || exit 1
+WS=$(jq -r '.result.pane.workspace_id' <<<"$info")
+CWD=$(jq -r '.result.pane.foreground_cwd // .result.pane.cwd' <<<"$info")
+CWD=$(konzoleto_katalog_karty "$WS" "$CWD")   # panel po cd poza projekt nie ciągnie za sobą nowych okien
+"$HERDR" tab create --workspace "$WS" --cwd "$CWD" --focus >/dev/null

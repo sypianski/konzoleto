@@ -1,0 +1,20 @@
+# Przypięta czcionka dla `bash install.sh czcionka` i kroku „czcionka” w konsole-deck/install.sh (TASK-21).
+# Czyta ją wspolne/czcionka.sh (grep, nie `source`): linie KLUCZ=wartość, bez spacji w wartościach.
+#
+# Czcionka: „FantasqueSansM Nerd Font Mono” = Fantasque Sans Mono (Jany Belluz, github.com/belluzj/fantasque-sans) spatchowana przez
+# projekt Nerd Fonts (github.com/ryanoasis/nerd-fonts). Licencja: SIL Open Font License 1.1 — zezwala na używanie, pobieranie
+# i redystrybucję (także w paczce) pod warunkiem dołączenia pliku licencji; nie wolno sprzedawać samej czcionki. Paczka z wydania
+# Nerd Fonts zawiera OFL.txt i README.md (tabela licencji zestawów ikon) — instalator kładzie oba pliki obok czcionek.
+# Repo konzoleto czcionki NIE zawiera: instalator pobiera oficjalny plik wydania z GitHuba, za zgodą, i przed rozpakowaniem
+# sprawdza jego sumę SHA256 z tego pliku.
+#
+# Zmiana wersji: podmień WERSJA, pobierz nową paczkę, policz sha256sum i wpisz do SHA256 (puste albo DO_UZUPELNIENIA = instalator
+# odmawia). W URL: {WERSJA} = wersja.
+WERSJA=3.5.1
+URL=https://github.com/ryanoasis/nerd-fonts/releases/download/v{WERSJA}/FantasqueSansMono.tar.xz
+# FantasqueSansMono.tar.xz v3.5.1 (2678608 B): suma policzona 2 XII 2026 z pliku pobranego z adresu wyżej (zgadza się z sumą
+# podaną przez GitHub w opisie zasobu wydania)
+SHA256=e7e0d7bd558a4e1cc0b448b8dfc6ae0bb7977683aaab6ddab24761e274d0a3dc
+# Rozpakowujemy tylko te pliki (wariant Mono = ta rodzina, której nazwę ma profil Konsole); dokumenty idą obok czcionek.
+PLIKI=FantasqueSansMNerdFontMono-Regular.ttf,FantasqueSansMNerdFontMono-Bold.ttf,FantasqueSansMNerdFontMono-Italic.ttf,FantasqueSansMNerdFontMono-BoldItalic.ttf
+DOKUMENTY=OFL.txt,README.md

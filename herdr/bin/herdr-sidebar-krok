@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# herdr-sidebar-krok — przesuwa szerokość sidebara herdr o <+N|-N> kolumn.
+# Użycie: herdr-sidebar-krok +3   (szerzej)   |   herdr-sidebar-krok -3   (węziej)
+#
+# Szerokość żyje tylko w configu (herdr nie ma API do jej zmiany), więc skrypt przepisuje
+# trzy linie sidebar_width / _min_width / _max_width na tę samą wartość (min = max wyłącza
+# automatyczne skalowanie pod nazwy workspace'ów) i robi reload-config.
+# ~/.config/herdr/config.toml to symlink do pliku w repo z konfiguracją: `sed -i` bez
+# --follow-symlinks zamieniłby go w zwykły plik, stąd flaga.
+# Poniżej ~12 kolumn herdr gubi tokeny (zostaje sama kropka stanu), a przy 12 widać "· 1 📂…": to zastępuje zwinięty pasek,
+# który nie pokazuje własnych ikon. Wołane z kombinacji pada (L1 + prawa gałka ←/→ → Ctrl+Shift+F1/F2, patrz config.toml).
+set -euo pipefail
+
+krok=${1:?użycie: herdr-sidebar-krok <+N|-N>}
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+konzoleto_dziennik zdarzenie pasek-boczny pasek-boczny zdarzenie:pasek-boczny   # nauka w ściągawce pada (herdr-sciagawka)
+cfg=$HOME/.config/herdr/config.toml
+min=12 max=70
+
+obecna=$(sed -n 's/^sidebar_width = \([0-9]\+\).*/\1/p' "$cfg" | head -1)
+obecna=${obecna:-37}
+
+nowa=$((obecna + krok))
+((nowa < min)) && nowa=$min
+((nowa > max)) && nowa=$max
+[ "$nowa" -eq "$obecna" ] && exit 0
+
+sed -i --follow-symlinks \
+  -e "s/^sidebar_width = .*/sidebar_width = $nowa/" \
+  -e "s/^sidebar_min_width = .*/sidebar_min_width = $nowa/" \
+  -e "s/^sidebar_max_width = .*/sidebar_max_width = $nowa/" "$cfg"
+herdr server reload-config >/dev/null
+# kreska między workspace'ami ma długość zależną od szerokości — przelicz od razu
+"$HOME/.local/bin/herdr-ws-numbers" >/dev/null 2>&1 || true

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Wklej na Decku (akcja herdr:paste z herdr-menu i koła). Zwykle Ctrl+Shift+V do Konsole; gdy CLIPBOARD na :1 jest pusty
+# (zdarzało się po kopiowaniu OSC 52 z herdr), wkleja ostatni bufor tmux Decka (to, co skopiował herdr-kopiilo) przez
+# `tmux paste-buffer -p`. Każde użycie trafia do ~/.local/share/herdr-menu/wklej.log (czas, schowek, metoda, panel w fokusie).
+# Uruchamiany z opóźnieniem po zamknięciu popupu (systemd-run w herdr-menu), bo klawisze lecą do okna, które ma fokus.
+set -u
+
+LOG="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu/wklej.log"
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
+mkdir -p "${LOG%/*}"
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+# herdr on the Deck itself: the same steps here, without ssh
+if konzoleto_local; then on_deck=(env DISPLAY="${KONZOLETO_DISPLAY:-${DISPLAY:-:1}}" bash)
+else on_deck=(ssh -o ConnectTimeout=5 -o BatchMode=yes "${KONZOLETO_DECK_HOST:-deck}" env DISPLAY=:1 bash); fi
+
+focus=$("$HERDR" pane list 2>/dev/null | jq -r '[.result.panes[] | select(.focused == true) | .pane_id][0] // "?"' 2>/dev/null)
+
+# Po stronie Decka (bash, bo login shell to fish): długość CLIPBOARD na :1 (0 = pusty), potem wklejenie.
+result=$("${on_deck[@]}" -s -- "${HERDR_CZY:-}" <<'DECK' 2>&1
+len=$(python3 -I - <<'PY'
+import ctypes, ctypes.util, time
+x = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+for f in ("XOpenDisplay", "XInternAtom", "XCreateSimpleWindow", "XDefaultRootWindow"):
+    getattr(x, f).restype = ctypes.c_void_p if f == "XOpenDisplay" else ctypes.c_ulong
+d = ctypes.c_void_p(x.XOpenDisplay(None) or 0)
+if not d.value:
+    print(-1); raise SystemExit
+w = x.XCreateSimpleWindow(d, ctypes.c_ulong(x.XDefaultRootWindow(d)), 0, 0, 1, 1, 0, 0, 0)
+A = lambda n: ctypes.c_ulong(x.XInternAtom(d, n, 0))
+x.XConvertSelection(d, A(b"CLIPBOARD"), A(b"UTF8_STRING"), A(b"XSEL_DATA"), ctypes.c_ulong(w), ctypes.c_ulong(0))
+x.XFlush(d)
+class Ev(ctypes.Structure): _fields_ = [("type", ctypes.c_int), ("pad", ctypes.c_long * 24)]
+ev, t = Ev(), time.time()
+while time.time() - t < 1.5:
+    if x.XPending(d):
+        x.XNextEvent(d, ctypes.byref(ev))
+        if ev.type == 31: break
+    else: time.sleep(0.03)
+else:
+    print(0); raise SystemExit
+at, fmt, n, rest = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
+data = ctypes.POINTER(ctypes.c_ubyte)()
+x.XGetWindowProperty(d, ctypes.c_ulong(w), A(b"XSEL_DATA"), 0, 65536, 0, ctypes.c_ulong(0), ctypes.byref(at), ctypes.byref(fmt),
+                     ctypes.byref(n), ctypes.byref(rest), ctypes.byref(data))
+print(n.value)
+PY
+)
+buf=$(tmux show-buffer 2>/dev/null | wc -c)
+if [ "${1:-}" = 1 ]; then   # tylko sprawdzenie (menu B: czy pokazać „Wklej”): jest co wkleić = schowek albo bufor tmux
+  { [ "${len:-0}" -gt 0 ] || [ "$buf" -gt 0 ]; } && echo "jest" || echo "pusto"
+  exit 0
+fi
+if [ "${len:-0}" -gt 0 ]; then
+  xdotool key --clearmodifiers ctrl+shift+v && echo "klawisz clip=$len buf=$buf"
+elif [ "$buf" -gt 0 ]; then
+  tmux paste-buffer -p -t lokalnie && echo "tmux clip=${len:-?} buf=$buf"
+else
+  echo "nic clip=${len:-?} buf=0"
+fi
+DECK
+)
+rc=$?
+if [ "${HERDR_CZY:-}" = 1 ]; then [ "$result" = jest ]; exit $?; fi
+printf '%s\tfokus=%s\trc=%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$focus" "$rc" "$(printf '%s' "$result" | tr '\n' ' ' | cut -c1-200)" >>"$LOG"

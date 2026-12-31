@@ -1,0 +1,12 @@
+# konzoleto-uklad — wgrywa nowy układ pada „Konsole” (Steam Input), gdy w trybie gry nic nie jest uruchomione.
+# Instaluje konsole-deck/install.sh do ~/.config/systemd/user/; startuje przy logowaniu i po każdej aktualizacji z Butiko.
+# Bez czekającego układu kończy się od razu. Opis: konsole-deck/steam-input/uklad.sh.
+[Unit]
+Description=konzoleto: nowy układ pada Konsole (restart Steama w bezpiecznej chwili)
+
+[Service]
+Type=simple
+ExecStart=/bin/bash %h/.config/konsole-deck/steam-input/uklad.sh czekaj
+
+[Install]
+WantedBy=default.target

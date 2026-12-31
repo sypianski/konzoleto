@@ -1,0 +1,1590 @@
+#!/usr/bin/env python3
+"""Formularz zakładania projektu herdr+ (popup z config.toml i z herdr-menu).
+
+  herdr-nowy-projekt                nowy katalog + repo git + projekt herdr-plus + workspace   (prefix+g, herdr-new-project)
+  herdr-nowy-projekt --istniejacy   projekt herdr-plus dla istniejącego katalogu                (prefix+shift+o, herdr-add-project)
+
+Układ wybrany przez usera (27 XI 2026): jeden formularz (nazwa, kategoria, ikonka, dodatki), wygląd
+minimalny (kolor tylko na kursorze i ostrzeżeniach), nazwa z kontrolą na żywo, lista propozycji nazw z kursorem (kolejne
+generowania dochodzą jako nowe kolumny), jedna lista kategorii z podprojektami i podglądem, ikonki w rzędzie (kolejne rzędy
+dochodzą pod spodem), dodatki (git, Backlog.md, CLAUDE.md, auto-commit, prywatne repo GitHub) i karta z kontrolą przed zapisem.
+
+Klawisze: ↑↓ / Tab / Shift+Tab pola, Enter dalej albo otwiera listę, Esc wstecz (na formularzu: anuluj, przy wpisanych danych
+dwa razy). W polu nazwy Tab zamienia wpisany tekst w opis i prosi o propozycje (Ctrl-R: kolejne). Na karcie n/k/i/d skaczą do pola.
+Generator nazw i ikonek: herdr-gen (OpenRouter), wywoływany w tle wątkiem, więc formularz nie zamarza.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import threading
+import time
+import unicodedata
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HOME = os.environ.get("HOME", os.path.expanduser("~"))
+os.environ["PATH"] = ":".join([os.path.join(HOME, ".local/bin"), "/usr/local/bin", "/usr/bin", "/bin", os.environ.get("PATH", "")])
+
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import konzoleto_sciezki  # noqa: E402  (herdr/lib: język popupów, TASK-22)
+
+_EN = {}      # polski tekst → angielski; _t() zwraca polski, gdy język to polski albo tłumaczenia brak (tabele poniżej, przed pierwszym użyciem — część tekstów jest w stałych klas i modułu)
+
+
+def _t(pl):
+    """Tekst interfejsu w języku popupów (konzoleto_sciezki.jezyk(): KONZOLETO_LANG → ~/.config/konzoleto/lang → LANG)."""
+    return _EN.get(pl, pl) if konzoleto_sciezki.jezyk() == "en" else pl
+
+
+_EN.update({
+    'wpisz nazwę': 'enter a name',
+    'z tej nazwy nie zostaje żaden znak ASCII': 'no ASCII character is left of this name',
+    'jest już w herdr jako „%s”': 'already in herdr as “%s”',
+    'katalog już w herdr': 'folder already in herdr',
+    'katalog już istnieje': 'folder already exists',
+    'plik %s już istnieje': 'file %s already exists',
+    'ta nazwa jest też w: %s': 'this name is also in: %s',
+    'katalog ma już remote (%s), repo nie zostanie założone': 'folder already has a remote (%s), the repo will not be created',
+    'CLAUDE.md już jest, zostawiony': 'CLAUDE.md already exists, left alone',
+    'backlog już jest, zostawiony': 'backlog already exists, left alone',
+    'auto-commit: ścieżka już na liście': 'auto-commit: path already on the list',
+    'GitHub: katalog ma już remote, pominięto': 'GitHub: folder already has a remote, skipped',
+    'generator nie zwrócił ikonek (sieć albo klucz) — spróbuj jeszcze raz': 'the generator returned no icons (network or key) — try again',
+    'generator nie zwrócił nazw (sieć albo klucz)': 'the generator returned no names (network or key)',
+    'Dodaj istniejący katalog': 'Add an existing folder',
+    'Nowy projekt': 'New project',
+    '↑↓ Tab pole · Esc anuluj': '↑↓ Tab field · Esc cancel',
+    'Esc anuluj': 'Esc cancel',
+    'Nazwa': 'Name',
+    'Katalog': 'Folder',
+    'Ścieżka': 'Path',
+    '⏳ generuję…': '⏳ generating…',
+    'brak ikonek — wybierz „więcej”': 'no icons — choose “more”',
+    'najpierw wpisz nazwę': 'enter a name first',
+    'Esc jeszcze raz = anuluj, wpisane dane przepadną': 'Esc again = cancel, the entered data will be lost',
+    'wpisz nazwę albo opis · Tab/↓ propozycje · Enter dalej': 'type a name or a description · Tab/↓ suggestions · Enter next',
+    'Enter = lista kategorii i podprojektów': 'Enter = list of categories and subprojects',
+    'Enter = lista katalogów': 'Enter = list of folders',
+    '←→↑↓ wybór · Enter dalej · przyciski: więcej / opisz / bez': '←→↑↓ choose · Enter next · buttons: more / describe / none',
+    '←→ przycisk · Enter uruchom · ↑ ikonki': '←→ button · Enter run · ↑ icons',
+    'Enter = zmień dodatki': 'Enter = change add-ons',
+    'Katalog do dodania': 'Folder to add',
+    'Gdzie założyć „%s”?': 'Where to create “%s”?',
+    '── podgląd ──': '── preview ──',
+    '↑↓ wybór · Enter · Esc wstecz · wpisz: filtr': '↑↓ choose · Enter · Esc back · type: filter',
+    '↑↓ wybór · Enter zatwierdź · Esc wstecz · wpisz, by filtrować': '↑↓ choose · Enter confirm · Esc back · type to filter',
+    'brak dopasowań': 'no matches',
+    'już w herdr': 'already in herdr',
+    'nowy wpis w pickerze': 'new entry in the picker',
+    'brak propozycji — Enter na „więcej” spróbuje ponownie': 'no suggestions — Enter on “more” tries again',
+    '▸ [ ↻ więcej propozycji ]': '▸ [ ↻ more suggestions ]',
+    '  [ ↻ więcej propozycji ]': '  [ ↻ more suggestions ]',
+    'własna nazwa ▸ ': 'own name ▸ ',
+    '←→↑↓ · Enter · Esc wstecz': '←→↑↓ · Enter · Esc back',
+    '←→↑↓ wybór · Enter wstaw (albo „więcej”) · wpisz własną · Esc wstecz': '←→↑↓ choose · Enter insert (or “more”) · type your own · Esc back',
+    'Opisz ikonkę': 'Describe the icon',
+    'co ma przedstawiać? ▸ ': 'what should it show? ▸ ',
+    'np. „mikroskop”, „książka z lupą”, „coś zielonego i spokojnego”': 'e.g. “microscope”, “book with a magnifier”, “something green and calm”',
+    'Opis działa też przy kolejnych „więcej”. Pusty = bez opisu.': 'The description also applies to later “more”. Empty = no description.',
+    'Co jeszcze założyć': 'What else to create',
+    'Enter zaznacza · Esc gotowe': 'Enter selects · Esc done',
+    'Enter albo spacja zaznacza · Esc / Gotowe kończy': 'Enter or space selects · Esc / Done finishes',
+    'GitHub niedostępny: brak zalogowanego konta gh (gh auth login)': 'GitHub unavailable: no logged-in gh account (gh auth login)',
+    'Dodatki poza git init wymagają git init w katalogu.': 'Add-ons other than git init need git init in the folder.',
+    'Utworzyć projekt?': 'Create the project?',
+    'Nie można zapisać: ': 'Cannot save: ',
+    '  (popraw pole klawiszem w nawiasie)': '  (fix the field with the key in brackets)',
+    '▸ Utwórz (Enter)': '▸ Create (Enter)',
+    '  Utwórz': '  Create',
+    '↑↓ pole · Esc wróć do formularza': '↑↓ field · Esc back to the form',
+    'Zakładam projekt': 'Creating the project',
+    'Coś się nie udało. Dowolny klawisz zamyka.': 'Something went wrong. Any key closes.',
+    'wpisz najpierw opis projektu w polu Nazwa': 'first type a project description in the Name field',
+    'generuję — chwila': 'generating — one moment',
+    'zapisuję…': 'saving…',
+    'Grupa': 'Group',
+    'Ikonka': 'Icon',
+    'Plik': 'File',
+    'Dodatki': 'Add-ons',
+    'Kategoria': 'Category',
+    'wybierz z listy…': 'choose from the list…',
+    'Propozycje nazw': 'Name suggestions',
+    '[ Dalej ▸ ]': '[ Next ▸ ]',
+    '▸ [ Gotowe ]': '▸ [ Done ]',
+    '  [ Gotowe ]': '  [ Done ]',
+    'Enter generuj · Esc wstecz': 'Enter generate · Esc back',
+    'Enter generuj nowe ikonki · Ctrl-U kasuje · Esc wstecz': 'Enter generate new icons · Ctrl-U clears · Esc back',
+    'Tab = zaproponuj z opisu (wpisz opis, potem Tab)': 'Tab = suggest from the description (type it, then Tab)',
+    '✦ zaproponuj nazwy z opisu': '✦ suggest names from the description',
+    'Enter = propozycje nazw z opisu wpisanego w Nazwie': 'Enter = name suggestions from the description typed in Name',
+    '✎ opisz': '✎ describe',
+    '∅ bez ikonki': '∅ no icon',
+    '∅ bez ikonki ✓': '∅ no icon ✓',
+    '  (jedyne zalogowane konto)': '  (the only logged-in account)',
+})
+
+
+_EN.update({
+    'brak nazwy': 'no name',
+    'pusta nazwa': 'empty name',
+    'nazwa poprawna': 'name is valid',
+    'wybierz katalog': 'choose a folder',
+    'brak katalogu': 'no folder',
+    'katalog nie istnieje': 'folder does not exist',
+    'katalog istnieje': 'folder exists',
+    'nie istnieje, powstanie': 'does not exist, will be created',
+    'plik projektu istnieje': 'project file exists',
+    'nie nadpisze pliku': 'will not overwrite the file',
+    '%d w tej grupie': '%d in this group',
+    'bez ikonki': 'no icon',
+    'brak repo git (zaznacz git init)': 'no git repo (select git init)',
+    'brak': 'none',
+    '⤷ podprojekt w %s  %s': '⤷ subproject in %s  %s',
+    'dziedziczona po „%s”': 'inherited from “%s”',
+    '✎ opis: ': '✎ desc: ',
+    'podprojekt w': 'subproject in',
+    'inny katalog: ': 'other folder: ',
+    'katalog  ': 'folder   ',
+    'grupa    ': 'group    ',
+    'nazwa    %s / %s': 'name     %s / %s',
+    'ikonka dziedziczona': 'icon inherited',
+    'w pickerze ` p `:': 'in the picker ` p `:',
+})
+_EN.update({
+    '↻ więcej': '↻ more',
+    'repo w nowym katalogu': 'repo in the new folder',
+    'backlog init (bez zakładki w workspace)': 'backlog init (no workspace tab)',
+    'szkielet z opisu': 'skeleton from the description',
+    'nocny auto-commit': 'nightly auto-commit',
+    'ścieżka albo ikonka ma znaki, których nie wpiszę do skryptu': 'the path or the icon has characters that must not go into a script',
+    'prywatne repo GitHub': 'private GitHub repo',
+})
+
+
+PROJDIR = os.path.join(HOME, ".config/herdr/plugins/config/cloudmanic.herdr-plus/projects")
+# Files and programs outside this repo; without them the matching fields are not shown at all:
+HOOK = konzoleto_sciezki.outside_file("icon-map.path", "HERDR_ICON_MAP")                   # bash file with the project icons
+ALLOW = konzoleto_sciezki.outside_file("autocommit-list.path", "HERDR_AUTOCOMMIT_LIST")    # directories of a nightly auto-commit
+GENERATOR = os.path.join(HOME, ".local/bin/herdr-gen")                                     # proposes names and icons
+HAS_GENERATOR = os.access(GENERATOR, os.X_OK)
+HAS_BACKLOG = bool(shutil.which("backlog"))
+# extras ticked at the start: the GitHub repository only together with the auto-commit list; elsewhere nothing leaves the
+# machine unless it is ticked by hand
+EXTRAS = {"git", "claude"} | ({"backlog"} if HAS_BACKLOG else set()) | ({"autocommit", "github"} if ALLOW else set())
+
+
+def load_categories():
+    """(directories offered for a new project, directories listed when adding an existing one), all relative to $HOME.
+    Source: project-categories.tsv ($HERDR_PROJECT_CATEGORIES → ~/.config/konzoleto/ → <repo>/private/ → herdr/), one directory
+    per line; a second column "existing" keeps the directory out of the list for new projects. The first one is the default."""
+    new, existing = [], []
+    try:
+        with open(konzoleto_sciezki.plik("project-categories.tsv", "HERDR_PROJECT_CATEGORIES"), encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                name = p[0].strip().strip("/")
+                if not name or name.startswith("#"):
+                    continue
+                existing.append(name)
+                if not (len(p) > 1 and p[1].strip() == "existing"):
+                    new.append(name)
+    except OSError:
+        pass
+    new = new or ["projects"]
+    return new, existing or new
+
+
+KATEGORIE, ISTNIEJACY_KORZENIE = load_categories()
+DODATKI = [
+    ("git", "git init", _t("repo w nowym katalogu")),
+    ("backlog", "Backlog.md", _t("backlog init (bez zakładki w workspace)")),
+    ("claude", "CLAUDE.md", _t("szkielet z opisu")),
+    ("autocommit", _t("nocny auto-commit"), os.path.basename(ALLOW)),
+    ("github", _t("prywatne repo GitHub"), "gh repo create --private"),
+]
+MAX_IKON = 20
+MAX_W, MAX_H = 90, 40     # największy prostokąt, w którym rysuje się formularz
+
+# ---- kolory: wygląd „minimalny” (z 16 kolorów terminala, więc kolejność motywu herdr zostaje) ----
+R, B, D = "\x1b[0m", "\x1b[1m", "\x1b[2m"
+A, OK, WARN, ERR = "\x1b[94m", "\x1b[32m", "\x1b[33m", "\x1b[31m"
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+FOOT = "\x00"          # znacznik linii-stopki: na wysokim (pionowym) oknie przyklejona do dołu
+
+spec = importlib.util.spec_from_loader("tabmenu", importlib.machinery.SourceFileLoader("tabmenu", os.path.join(HERE, "herdr-tabmenu")))
+tabmenu = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tabmenu)
+dw = tabmenu.dw
+
+
+def vw(s):
+    return dw(ANSI.sub("", s))
+
+
+def cut(s, w):
+    """Przycina tekst z kodami ANSI do w widocznych komórek."""
+    out, n = [], 0
+    for tok in re.split(r"(\x1b\[[0-9;]*m)", s):
+        if tok.startswith("\x1b["):
+            out.append(tok)
+            continue
+        for ch in tok:
+            cw = dw(ch)
+            if n + cw > w:
+                return "".join(out) + R
+            out.append(ch)
+            n += cw
+    return "".join(out)
+
+
+def padv(s, w):
+    return s + " " * max(0, w - vw(s))
+
+
+# ---------------------------------------------------------------- logika (bez terminala)
+
+TRANSLIT = {"ł": "l", "Ł": "L", "đ": "d", "ø": "o", "ß": "ss", "æ": "ae", "œ": "oe", "ı": "i"}
+
+
+def slugify(text):
+    """→ (slug ASCII, lista zamienionych znaków [(znak, zamiennik)]). Małe litery, spacje i _ na myślniki, tylko [a-z0-9.-]."""
+    zam, out = [], []
+    for ch in text:
+        base = ch
+        if ord(ch) > 127:
+            base = TRANSLIT.get(ch) or "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+            if base.isascii() and base and base != ch:
+                zam.append((ch, base))
+            elif not base.isascii():
+                base = ""
+        out.append(base)
+    s = "".join(out).lower()
+    s = re.sub(r"[\s_]+", "-", s)
+    s = re.sub(r"[^a-z0-9.-]", "", s)
+    s = re.sub(r"-{2,}", "-", s).strip("-.")
+    return s[:40], zam
+
+
+def load_projects():
+    """Lista projektów herdr-plus: dict(file, name, dir, group). Zepsute pliki pomijane."""
+    try:
+        import tomllib
+    except ImportError:  # pragma: no cover
+        return []
+    res = []
+    try:
+        names = sorted(os.listdir(PROJDIR))
+    except OSError:
+        return res
+    for fn in names:
+        if not fn.endswith(".toml"):
+            continue
+        try:
+            with open(os.path.join(PROJDIR, fn), "rb") as f:
+                d = tomllib.load(f)
+        except Exception:
+            continue
+        wd = os.path.expanduser(str(d.get("working_dir", "")))
+        res.append({"file": fn, "name": str(d.get("name", "")), "dir": wd, "group": str(d.get("group", ""))})
+    return res
+
+
+def short(path):
+    return "~" + path[len(HOME):] if path.startswith(HOME + "/") or path == HOME else path
+
+
+def icon_map():
+    """ikona → lista ścieżek (względnych) z hooka herdr-pane-label.sh."""
+    res = {}
+    if not HOOK:
+        return res
+    try:
+        with open(HOOK, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r'\s*"\$HOME"/(\S+?)\*\)\s+printf \'(.+?)\' ;;', line)
+                if m:
+                    res.setdefault(m.group(2), []).append(m.group(1))
+    except OSError:
+        pass
+    return res
+
+
+def gh_accounts():
+    """Zalogowane konta gh (github.com); aktywne pierwsze."""
+    if not shutil.which("gh"):
+        return []
+    try:
+        r = subprocess.run(["gh", "auth", "status", "--hostname", "github.com"], capture_output=True, text=True, timeout=8)
+    except Exception:
+        return []
+    txt = r.stdout + r.stderr
+    acc, active = [], None
+    for m in re.finditer(r"account (\S+) \(|Logged in to github\.com account (\S+)", txt):
+        name = m.group(1) or m.group(2)
+        if name and name not in acc:
+            acc.append(name)
+    for blk in re.split(r"(?=✓ Logged in)", txt):
+        mm = re.search(r"account (\S+)", blk)
+        if mm and "Active account: true" in blk:
+            active = mm.group(1)
+    if active in acc:
+        acc.remove(active)
+        acc.insert(0, active)
+    return acc
+
+
+class Stan:
+    """Wszystko, co wpisał user, i wszystko, co z tego wynika."""
+
+    def __init__(self, istniejacy=False):
+        self.istniejacy = istniejacy
+        self.nazwa = ""
+        self.opis = ""
+        self.kat = {"typ": "kat", "grupa": KATEGORIE[0], "rodzic_dir": os.path.join(HOME, KATEGORIE[0]), "etykieta": KATEGORIE[0]}
+        if istniejacy:
+            self.kat = None          # katalog wybiera się z listy
+        self.ikony = []              # lista emoji (rzędy po 5)
+        self.ikona = 0               # indeks zaznaczonej; -1 = bez ikonki
+        self.dodatki = set(EXTRAS)
+        self.konta = []
+        self.konto = 0
+        self.projekty = load_projects()
+        self.ikony_uzyte = icon_map()
+
+    # --- pochodne
+    @property
+    def slug(self):
+        return slugify(self.nazwa)[0]
+
+    @property
+    def podprojekt(self):
+        return bool(self.kat) and self.kat["typ"] == "sub"
+
+    def katalog(self):
+        if not self.kat:
+            return ""
+        if self.kat["typ"] == "dir":
+            return self.kat["dir"]
+        return os.path.join(self.kat["rodzic_dir"], self.slug) if self.slug else ""
+
+    def wyswietlana(self):
+        if self.podprojekt:
+            return "%s / %s" % (self.kat["rodzic_nazwa"], self.slug)
+        return self.slug
+
+    def plik_projektu(self):
+        if self.podprojekt:
+            nad = re.sub(r"\s+", "-", self.kat["rodzic_nazwa"].lower())
+            return "%s-%s.toml" % (nad, self.slug)
+        return "%s.toml" % self.slug
+
+    def grupa(self):
+        return self.kat["grupa"] if self.kat else ""
+
+    def ikonka(self):
+        if self.podprojekt or not self.ikony or self.ikona < 0:
+            return ""
+        return self.ikony[self.ikona]
+
+    def konto_gh(self):
+        return self.konta[self.konto] if self.konta else ""
+
+    def dostepne_dodatki(self):
+        d = [x for x in DODATKI]
+        missing = {name for name, there in (("github", self.konta), ("autocommit", ALLOW), ("backlog", HAS_BACKLOG)) if not there}
+        d = [x for x in d if x[0] not in missing]
+        return d
+
+
+def sprawdz(st):
+    """→ dict pole → (poziom, tekst), poziom: ok | warn | err. Klucz 'blokada' = lista powodów, dla których nie wolno zapisać."""
+    r, blok = {}, []
+    slug, zam = slugify(st.nazwa)
+    if not st.nazwa.strip():
+        r["nazwa"] = ("err", _t("wpisz nazwę"))
+        blok.append(_t("brak nazwy"))
+    elif not slug:
+        r["nazwa"] = ("err", _t("z tej nazwy nie zostaje żaden znak ASCII"))
+        blok.append(_t("pusta nazwa"))
+    else:
+        msg = []
+        if zam:
+            msg.append(("warn", "znaki zamienione na ASCII (%s)" % ", ".join("%s → %s" % z for z in zam[:4])))
+        r["nazwa"] = msg[0] if msg else ("ok", _t("nazwa poprawna"))
+    if not st.kat:
+        r["katalog"] = ("err", _t("wybierz katalog"))
+        blok.append(_t("brak katalogu"))
+        return dict(r, blokada=blok)
+    d = st.katalog()
+    if slug:
+        if st.istniejacy:
+            if not os.path.isdir(d):
+                r["katalog"] = ("err", _t("katalog nie istnieje"))
+                blok.append(_t("katalog nie istnieje"))
+            else:
+                zajety = [p for p in st.projekty if p["dir"].rstrip("/") == d.rstrip("/")]
+                if zajety:
+                    r["katalog"] = ("err", _t("jest już w herdr jako „%s”") % zajety[0]["name"])
+                    blok.append(_t("katalog już w herdr"))
+                else:
+                    r["katalog"] = ("ok", "istnieje, dopisany do herdr")
+        else:
+            if os.path.exists(d):
+                r["katalog"] = ("err", _t("katalog już istnieje"))
+                blok.append(_t("katalog istnieje"))
+            else:
+                r["katalog"] = ("ok", _t("nie istnieje, powstanie"))
+        pf = st.plik_projektu()
+        if os.path.exists(os.path.join(PROJDIR, pf)):
+            r["plik"] = ("err", _t("plik %s już istnieje") % pf)
+            blok.append(_t("plik projektu istnieje"))
+        else:
+            r["plik"] = ("ok", _t("nie nadpisze pliku"))
+        if not st.istniejacy and "nazwa" in r and r["nazwa"][0] == "ok":
+            inne = [k for k in KATEGORIE if os.path.isdir(os.path.join(HOME, k, slug)) and os.path.join(HOME, k, slug) != d]
+            if inne:
+                r["nazwa"] = ("warn", _t("ta nazwa jest też w: %s") % ", ".join(inne))
+    else:
+        r["katalog"] = ("err", "—")
+    n = sum(1 for p in st.projekty if p["group"] == st.grupa())
+    r["grupa"] = ("ok", _t("%d w tej grupie") % n)
+    if st.podprojekt:
+        r["ikona"] = ("ok", _t("dziedziczona po „%s”") % st.kat["rodzic_nazwa"])
+    elif st.ikonka():
+        uz = st.ikony_uzyte.get(st.ikonka(), [])
+        if uz:
+            r["ikona"] = ("warn", "ta sama co w „%s”" % os.path.basename(uz[0]))
+        else:
+            r["ikona"] = ("ok", "wolna")
+    else:
+        r["ikona"] = ("ok", _t("bez ikonki"))
+    if "github" in st.dodatki and st.istniejacy and os.path.isdir(os.path.join(d, ".git")):
+        try:
+            rem = subprocess.run(["git", "-C", d, "remote"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception:
+            rem = ""
+        if rem:
+            r["github"] = ("warn", _t("katalog ma już remote (%s), repo nie zostanie założone") % rem.split()[0])
+    return dict(r, blokada=blok)
+
+
+def znacznik(lvl):
+    return {"ok": OK + "✓" + R, "warn": WARN + "⚠" + R, "err": ERR + "✗" + R}[lvl]
+
+
+def fuzzy(query, text):
+    """Prosty fuzzy: każde słowo zapytania musi być podciągiem albo kolejnymi znakami; mniejsza liczba = lepiej, None = nie pasuje."""
+    t, score = text.lower(), 0
+    for tok in query.lower().split():
+        i = t.find(tok)
+        if i >= 0:
+            score += i * 2 + (0 if i == 0 else 1)
+            continue
+        pos, span = -1, 0
+        for ch in tok:
+            j = t.find(ch, pos + 1)
+            if j < 0:
+                return None
+            span += j - pos - 1 if pos >= 0 else 0
+            pos = j
+        if span > len(tok) * 2 + 4:
+            return None
+        score += 50 + span
+    return score
+
+
+def zapisz_projekt(st, backlog):
+    nazwa, d, grupa = st.wyswietlana(), st.katalog(), st.grupa()
+
+    def q(x):
+        return '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    txt = "name = %s\nworking_dir = %s\ngroup = %s\n\n[[tabs]]\nname = \"terminal\"\n" % (q(nazwa), q(d), q(grupa))
+    # the backlog.md tab is intentionally not added (disabled 2026-12-23)
+    os.makedirs(PROJDIR, exist_ok=True)
+    with open(os.path.join(PROJDIR, st.plik_projektu()), "w", encoding="utf-8") as f:
+        f.write(txt)
+
+
+def dopisz_ikone(st):
+    """Wstawia wiersz case w hooku herdr-pane-label.sh po znaczniku kreatora (tylko (nad)projekt z ikonką)."""
+    d, ic = st.katalog(), st.ikonka()
+    rel = d[len(HOME) + 1:] if d.startswith(HOME + "/") else d
+    path = os.path.realpath(HOOK)
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    if not re.fullmatch(r"[\w./+-]+", rel) or not ic or re.search(r"[\x00-\x7f]", ic):     # both land in a shell script
+        raise RuntimeError(_t("ścieżka albo ikonka ma znaki, których nie wpiszę do skryptu"))
+    marker = '"$HOME"/%s*)' % rel
+    if any(marker in l for l in lines):
+        return "wiersz ikonki już jest w hooku"
+    anchor = "KREATOR-ANCHOR-" + rel.split("/")[0].upper()       # a directory may have its own place in the icon map
+    if not any(anchor in l for l in lines):
+        anchor = "KREATOR-ANCHOR-OTHER"
+    case = "        %s%sprintf '%s' ;;" % (marker, " " * 39, ic)
+    for i, l in enumerate(lines):
+        if anchor in l:
+            lines.insert(i + 1, case)
+            break
+    else:
+        raise RuntimeError("w hooku brak znacznika " + anchor)
+    tmp = path + ".nowy"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    os.chmod(tmp, os.stat(path).st_mode)
+    os.replace(tmp, path)
+    return "ikonka %s w hooku" % ic
+
+
+def uruchom(cmd, cwd=None, env=None, timeout=90):
+    r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or ["błąd " + str(r.returncode)])[-1][:120])
+    return r.stdout
+
+
+def wykonaj(st):
+    """Zapis. → lista (poziom, tekst). Kolejność: katalog, git, plik projektu, ikonka, dodatki, workspace (na końcu)."""
+    wyn = []
+    d, nazwa = st.katalog(), st.wyswietlana()
+
+    def krok(opis, f):
+        try:
+            res = f()
+            wyn.append(("ok", res or opis))
+            return True
+        except Exception as e:  # noqa: BLE001 - każdy krok raportuje własny błąd, reszta idzie dalej
+            wyn.append(("err", "%s: %s" % (opis, e)))
+            return False
+
+    if not st.istniejacy:
+        if not krok("katalog " + short(d), lambda: (os.makedirs(d), "katalog " + short(d))[1]):
+            return wyn
+    if "git" in st.dodatki and not os.path.isdir(os.path.join(d, ".git")):
+        krok("git init", lambda: (uruchom(["git", "init", "-q"], cwd=d), "git init")[1])
+    krok("plik projektu", lambda: (zapisz_projekt(st, "backlog" in st.dodatki), "plik projektu " + st.plik_projektu())[1])
+    if not st.podprojekt and st.ikonka():
+        krok("ikonka", lambda: dopisz_ikone(st))
+    if "claude" in st.dodatki:
+        def claude():
+            p = os.path.join(d, "CLAUDE.md")
+            if os.path.exists(p):
+                return _t("CLAUDE.md już jest, zostawiony")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("# CLAUDE.md\n\n%s\n" % (st.opis.strip() or nazwa))
+            return "CLAUDE.md"
+        krok("CLAUDE.md", claude)
+    if "backlog" in st.dodatki:
+        def backlog():
+            if os.path.isdir(os.path.join(d, "backlog")):
+                return _t("backlog już jest, zostawiony")
+            uruchom(["backlog", "init", nazwa.split(" / ")[-1], "--defaults", "--integration-mode", "cli",
+                     "--agent-instructions", "none", "--auto-open-browser", "false"], cwd=d)
+            return "Backlog.md"
+        krok("backlog init", backlog)
+    if "autocommit" in st.dodatki:
+        def allow():
+            try:
+                with open(ALLOW, encoding="utf-8") as f:
+                    cur = f.read().split("\n")
+            except OSError:
+                cur = []
+            if d in cur:
+                return _t("auto-commit: ścieżka już na liście")
+            with open(ALLOW, "a", encoding="utf-8") as f:
+                f.write(("" if not cur or cur[-1] == "" else "\n") + d + "\n")
+            return "auto-commit (04:00)"
+        krok("auto-commit", allow)
+    if "github" in st.dodatki and st.konta:
+        def gh():
+            if not os.path.isdir(os.path.join(d, ".git")):
+                raise RuntimeError(_t("brak repo git (zaznacz git init)"))
+            if subprocess.run(["git", "-C", d, "remote"], capture_output=True, text=True).stdout.strip():
+                return _t("GitHub: katalog ma już remote, pominięto")
+            if subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True).returncode != 0:
+                uruchom(["git", "add", "-A"], cwd=d)
+                uruchom(["git", "commit", "-q", "-m", "Pierwszy commit"], cwd=d)
+            konto = st.konto_gh()
+            tok = uruchom(["gh", "auth", "token", "--user", konto]).strip()
+            env = dict(os.environ, GH_TOKEN=tok)
+            uruchom(["gh", "repo", "create", "%s/%s" % (konto, os.path.basename(d)), "--private", "--source=.", "--remote=origin", "--push"], cwd=d, env=env, timeout=120)
+            return "GitHub: %s/%s (prywatne)" % (konto, os.path.basename(d))
+        krok("GitHub", gh)
+
+    def ws():
+        out = uruchom(["herdr", "workspace", "create", "--cwd", d, "--label", nazwa, "--focus"])
+        return "workspace „%s”" % nazwa
+    krok("workspace", ws)
+    return wyn
+
+
+# ---------------------------------------------------------------- generator (wątek)
+
+class Gen:
+    """Wywołanie herdr-gen w tle. wynik: None dopóki trwa, potem lista linii."""
+
+    def __init__(self, rodzaj, kontekst):
+        self.wynik = None
+        self.t = threading.Thread(target=self._run, args=(rodzaj, kontekst), daemon=True)
+        self.t.start()
+
+    def _run(self, rodzaj, kontekst):
+        try:
+            r = subprocess.run([GENERATOR, rodzaj, kontekst], capture_output=True, text=True, timeout=40)
+            self.wynik = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+        except Exception:
+            self.wynik = []
+
+
+# ---------------------------------------------------------------- klawisze
+
+def czytaj(fd):
+    """→ lista zdarzeń: up down left right enter esc tab btab bs clear more pole- pole+ abort home end ch:<znak>."""
+    data = os.read(fd, 256)
+    if data == b"\x1b" and select.select([fd], [], [], 0.04)[0]:
+        data += os.read(fd, 256)
+    s = data.decode("utf-8", "ignore")
+    ev, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c != "\x1b":
+            i += 1
+            if c in "\r\n":
+                ev.append("enter")
+            elif c == "\x03":
+                ev.append("abort")
+            elif c in "\x7f\x08":
+                ev.append("bs")
+            elif c == "\x15":
+                ev.append("clear")
+            elif c == "\x12":
+                ev.append("more")
+            elif c == "\t":
+                ev.append("tab")
+            elif c >= " ":
+                ev.append("ch:" + c)
+            continue
+        if i + 1 >= len(s) or s[i + 1] == "\x1b":
+            ev.append("esc")
+            i += 1 if i + 1 >= len(s) else 2
+            continue
+        n = s[i + 1]
+        if n in "[O":
+            j = i + 2
+            while j < len(s) and not ("@" <= s[j] <= "~"):
+                j += 1
+            params, final = s[i + 2:j], s[j] if j < len(s) else ""
+            i = j + 1
+            nums = params.split(";")
+            if final in "ABCDHF":
+                ev.append({"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}[final])
+            elif final == "Z":
+                ev.append("btab")
+            elif final == "~" and nums[:2] == ["20", "6"]:
+                ev.append("abort")
+            elif final == "~" and nums[0] in ("1", "7"):
+                ev.append("home")
+            elif final == "~" and nums[0] in ("4", "8"):
+                ev.append("end")
+            elif final == "u" and len(nums) > 1 and nums[0] == "13":
+                ev.append("enter")
+            elif final == "u" and len(nums) > 1 and nums[1].isdigit() and (int(nums[1]) - 1) & 6 == 6 and nums[0].isdigit():
+                ev.append(pad(chr(int(nums[0]))))              # kitty: ctrl+alt+litera
+            continue
+        i += 2
+        if "\x01" <= n <= "\x1a":
+            ev.append(pad(chr(ord(n) + 96)))
+    return [e for e in ev if e]
+
+
+def pad(litera):
+    """ctrl+alt+litera z pada Decka (steam-input/gen_deck.py): L1/R1 = f/o, D-pad z R2 = e/r i v/w; d/a/t/l to przyciski menu (zamykają)."""
+    if litera in "datl":
+        return "abort"
+    return {"f": "pole-", "o": "pole+", "e": "left", "v": "left", "r": "right", "w": "right"}.get(litera)
+
+
+# ---------------------------------------------------------------- interfejs
+
+class UI:
+    def __init__(self, st):
+        self.st = st
+        self.ekran = "form"
+        self.pola = (["kat", "nazwa", "prop", "ikona", "dodatki", "dalej"] if st.istniejacy else ["nazwa", "prop", "kat", "ikona", "dodatki", "dalej"])
+        if not HAS_GENERATOR:
+            self.pola.remove("prop")
+        if not (HAS_GENERATOR and HOOK):                 # icons come from the generator and are written to the icon map
+            self.pola.remove("ikona")
+        self.fokus = self.pola[0]
+        self.esc = False
+        self.komunikat = ""
+        self.gen_ikon = None
+        self.gen_nazw = None
+        self.ik_akcja = -1      # -1 = kursor na ikonkach; 0.. = na przycisku pod nimi (↻ więcej, ✎ opisz, ∅ bez ikonki)
+        self.ik_opis = ""       # opis ikonki wpisany przez usera (podpowiedź dla generatora, zostaje do kolejnych „więcej”)
+        self.ik_zastap = False  # następny wynik generatora zastępuje listę zamiast ją wydłużać
+        self.ik_tekst = ""      # pole tekstowe ekranu „opisz”
+        self.ik_ponow = False   # po bieżącym generowaniu ruszy kolejne, z nowym opisem
+        self.kk = 99            # kursor karty (99 = Utwórz)
+        # lista wyboru kategorii / katalogu
+        self.q = ""
+        self.poz = 0
+        # propozycje nazw
+        self.kol = []          # kolumny po 5
+        self.pk = (0, 0)       # (kolumna, wiersz)
+        self.pq = ""
+        # dodatki
+        self.dp = 0
+        self.wyniki = []
+        self.klatka = 0
+
+    # --- pola widoczne
+    def widoczne(self):
+        return [p for p in self.pola if not (p == "ikona" and self.st.podprojekt)]
+
+    def idz(self, kier):
+        w = self.widoczne()
+        i = w.index(self.fokus) if self.fokus in w else 0
+        self.fokus = w[max(0, min(len(w) - 1, i + kier))]
+        self.wejscie_pola()
+
+    def wejscie_pola(self):
+        self.ik_akcja = -1 if self.st.ikony else 0
+        if self.fokus == "ikona" and not self.st.ikony and not self.gen_ikon and self.st.slug:
+            self.generuj_ikony()
+
+    def generuj_ikony(self, zastap=False):
+        """Prosi generator o kolejne 5 ikonek. Opis usera (ik_opis) idzie do podpowiedzi i zostaje na kolejne „więcej”.
+        Przy pełnej liście (MAX_IKON) albo świeżym opisie wynik zastępuje listę, żeby przycisk nigdy nie był martwy."""
+        if self.gen_ikon:
+            return
+        self.ik_zastap = zastap or len(self.st.ikony) >= MAX_IKON
+        ctx = self.st.slug
+        if self.st.opis.strip():
+            ctx += " — " + self.st.opis.strip()
+        if self.ik_opis:
+            ctx += ". Ikonka ma przedstawiać lub pasować do: " + self.ik_opis
+        if self.st.ikony and not zastap:
+            ctx += ". Inne niż: " + " ".join(i for i in self.st.ikony if i != "·")
+        self.gen_ikon = Gen("emoji", ctx or "projekt")
+
+    def generuj_nazwy(self):
+        if self.gen_nazw:
+            return
+        ctx = self.st.opis.strip() or self.st.nazwa.strip()
+        if self.kol:
+            ctx += ". Inne niż: " + ", ".join(n for k in self.kol for n in k)
+        self.gen_nazw = Gen("nazwy", ctx)
+
+    def zbierz_generatory(self):
+        zm = False
+        if self.gen_ikon and self.gen_ikon.wynik is not None and self.ik_ponow:
+            self.gen_ikon, self.ik_ponow, zm = None, False, True
+            self.generuj_ikony(zastap=True)
+        if self.gen_ikon and self.gen_ikon.wynik is not None:
+            nowe = [x for x in self.gen_ikon.wynik if x not in ([] if self.ik_zastap else self.st.ikony)][:5]
+            if not nowe:
+                self.komunikat = _t("generator nie zwrócił ikonek (sieć albo klucz) — spróbuj jeszcze raz")
+            if nowe:
+                if self.ik_zastap:
+                    self.st.ikony = []
+                    self.st.ikona = 0
+                if not self.st.ikony:
+                    self.st.ikona = 0
+                    if not self.ik_zastap:
+                        self.ik_akcja = -1        # pierwsze ikonki: kursor na nich (po „opisz” zostaje na przycisku)
+                # rzędy po 5: dopełniamy do pełnego rzędu poprzedniego, jeśli model dał mniej
+                while len(self.st.ikony) % 5:
+                    self.st.ikony.append("·")
+                self.st.ikony.extend(nowe)
+            self.gen_ikon, zm = None, True
+        if self.gen_nazw and self.gen_nazw.wynik is not None:
+            ist = {n for k in self.kol for n in k}
+            nowe = []
+            for n in self.gen_nazw.wynik:
+                s = slugify(n)[0]
+                if s and s not in ist and s not in nowe:
+                    nowe.append(s)
+            if nowe:
+                self.kol.append(nowe[:5])
+                self.pk = (len(self.kol) - 1, 0)
+            else:
+                self.komunikat = _t("generator nie zwrócił nazw (sieć albo klucz)")
+            self.gen_nazw, zm = None, True
+        return zm
+
+    # --- rysowanie
+    def rzad(self, etykieta, tresc, fokus, nazwa_pola=None):
+        m = A + "▸" + R if fokus else " "
+        e = (B if fokus else D) + padv(etykieta, 10) + R
+        return " %s %s%s" % (m, e, tresc)
+
+    def zawin(self, items, szer):
+        """Składa elementy rozdzielone „ · ” w linie nie szersze niż szer; zwraca listę linii."""
+        res, cur = [], ""
+        for it in items:
+            kand = it if not cur else cur + " · " + it
+            if cur and vw(kand) > szer:
+                res.append(cur)
+                cur = it
+            else:
+                cur = kand
+        if cur:
+            res.append(cur)
+        return res or [""]
+
+    def forma(self, W, H):
+        st = self.st
+        tytul = _t("Dodaj istniejący katalog") if st.istniejacy else _t("Nowy projekt")
+        hint = _t("↑↓ Tab pole · Esc anuluj")
+        if W < len(tytul) + len(hint) + 6:
+            hint = _t("Esc anuluj")
+        L = [" " + B + tytul + R + " " * max(1, W - 2 - len(tytul) - len(hint)) + D + hint + R, ""]
+        sp = sprawdz(st)
+        bloki = []
+        for p in self.widoczne():
+            f = self.fokus == p
+            b = []
+            if p == "nazwa":
+                tx = st.nazwa + (B + "█" + R if f and self.ekran == "form" else "")
+                b.append(self.rzad(_t("Nazwa"), tx, f))
+                slug, _ = slugify(st.nazwa)
+                if st.nazwa.strip():
+                    parts = []
+                    if slug != st.nazwa:
+                        parts.append(A + "→ " + slug + R)
+                    lvl, txt = sp["nazwa"]
+                    if lvl != "ok" or "katalog" not in sp:
+                        parts.append(znacznik(lvl) + " " + txt)
+                    kl, kt = sp.get("katalog", ("ok", ""))
+                    if kl == "err" and slug:
+                        parts.append(znacznik(kl) + " " + kt)
+                    elif kl == "ok" and lvl == "ok" and slug and not st.istniejacy:
+                        parts.append(znacznik("ok") + " wolna")
+                    b.append(" " * 13 + "  ".join(parts))
+                else:
+                    b.append(" " * 13 + D + (_t("Tab = zaproponuj z opisu (wpisz opis, potem Tab)") if f else "") + R)
+            elif p == "prop":
+                b.append(self.rzad("", (A + B + _t("✦ zaproponuj nazwy z opisu") + R) if f else D + _t("✦ zaproponuj nazwy z opisu") + R, f))
+            elif p == "kat":
+                if not st.kat:
+                    b.append(self.rzad(_t("Katalog"), D + _t("wybierz z listy…") + R, f))
+                elif st.kat["typ"] == "sub":
+                    b.append(self.rzad(_t("Kategoria"), _t("⤷ podprojekt w %s  %s") % (st.kat["rodzic_nazwa"], D + st.kat["grupa"] + R), f))
+                elif st.kat["typ"] == "dir":
+                    b.append(self.rzad(_t("Katalog"), short(st.kat["dir"]) + "  " + D + st.kat["grupa"] + R, f))
+                else:
+                    b.append(self.rzad(_t("Kategoria"), st.kat["etykieta"] + "  " + D + short(st.kat["rodzic_dir"]) + R, f))
+            elif p == "ikona":
+                b.extend(self.rzedy_ikon(f, W))
+            elif p == "dodatki":
+                nazwy = [n for k, n, _ in st.dostepne_dodatki() if k in st.dodatki]
+                if "github" in st.dodatki and st.konta:
+                    nazwy = [n if n != _t("prywatne repo GitHub") else "GitHub (%s)" % st.konto_gh() for n in nazwy]
+                if nazwy:
+                    ws = self.zawin(nazwy, max(10, W - 14))
+                    b.append(self.rzad(_t("Dodatki"), ws[0], f))
+                    b.extend(" " * 13 + x for x in ws[1:])
+                else:
+                    b.append(self.rzad(_t("Dodatki"), D + _t("brak") + R, f))
+            elif p == "dalej":
+                if st.slug and st.kat:
+                    b.append(self.rzad(_t("Ścieżka"), D + short(st.katalog()) + R, False))
+                b.append("")
+                b.append(self.rzad("", (A + B + _t("[ Dalej ▸ ]") + R) if f else D + _t("[ Dalej ▸ ]") + R, f))
+            bloki.append(b)
+        # odstępy między polami, gdy okno jest wysokie (np. pionowy ekran); inaczej zwarto
+        ile = sum(len(b) for b in bloki)
+        luz = len(L) + ile + (len(bloki) - 1) + 4 <= H
+        for k, b in enumerate(bloki):
+            L.extend(b)
+            if luz and k < len(bloki) - 1 and b and b[-1] != "":
+                L.append("")
+        L.append("")
+        L.append(FOOT + " " + D + self.podpowiedz() + R)
+        return L
+
+    def rzedy_ikon(self, f, W=80):
+        st, L = self.st, []
+        if st.podprojekt:
+            return [self.rzad(_t("Ikonka"), D + _t("dziedziczona po „%s”") % st.kat["rodzic_nazwa"] + R, f)]
+        if not st.ikony:
+            tx = (D + (_t("⏳ generuję…") if self.gen_ikon else (_t("brak ikonek — wybierz „więcej”") if st.slug else _t("najpierw wpisz nazwę"))) + R)
+            return [self.rzad(_t("Ikonka"), tx, f)] + self.przyciski_ikon(f)
+        for ri in range(0, len(st.ikony), 5):
+            cells = []
+            for k, ic in enumerate(st.ikony[ri:ri + 5]):
+                idx = ri + k
+                if ic == "·":
+                    cells.append("    ")
+                    continue
+                sel = idx == st.ikona
+                cells.append((A + "[" + R + ic + A + "]" + R) if sel and f and self.ik_akcja < 0 else ("[" + ic + "]" if sel else " " + ic + " "))
+                cells[-1] = cells[-1] + (" " if dw(ic) == 1 else "")
+            line = "  ".join(cells)
+            if ri == 0:
+                suf = ""
+                if st.ikona < 0:
+                    suf = "  " + D + _t("bez ikonki") + R
+                if self.gen_ikon:
+                    suf += "  " + D + "⏳" + R
+                L.append(self.rzad(_t("Ikonka"), line + suf, f))
+            else:
+                L.append(" " * 13 + line)
+        return L + self.przyciski_ikon(f)
+
+    PRZYCISKI_IK = (_t("↻ więcej"), _t("✎ opisz"), _t("∅ bez ikonki"))
+
+    def przyciski_ikon(self, f):
+        """Linia pod ikonkami: przyciski wybierane strzałkami i Enterem (pad nie ma klawiszy r / s)."""
+        cells = []
+        for i, t in enumerate(self.PRZYCISKI_IK):
+            if i == 1 and self.ik_opis:
+                t = _t("✎ opis: ") + cut(self.ik_opis, 18)
+            if i == 2 and self.st.ikona < 0 and self.st.ikony:
+                t = _t("∅ bez ikonki ✓")
+            on = f and self.ik_akcja == i
+            cells.append((A + B + "[ " + t + " ]" + R) if on else D + "[ " + t + " ]" + R)
+        return [" " * 13 + "  ".join(cells)]
+
+    def podpowiedz(self):
+        if self.esc:
+            return WARN + _t("Esc jeszcze raz = anuluj, wpisane dane przepadną") + R
+        return {
+            "nazwa": _t("wpisz nazwę albo opis · Tab/↓ propozycje · Enter dalej"),
+            "kat": _t("Enter = lista kategorii i podprojektów") if not self.st.istniejacy else _t("Enter = lista katalogów"),
+            "ikona": _t("←→↑↓ wybór · Enter dalej · przyciski: więcej / opisz / bez") if self.ik_akcja < 0 else _t("←→ przycisk · Enter uruchom · ↑ ikonki"),
+            "prop": _t("Enter = propozycje nazw z opisu wpisanego w Nazwie"),
+            "dodatki": _t("Enter = zmień dodatki"),
+            "dalej": "Enter = karta z podsumowaniem",
+        }.get(self.fokus, "") + (("  " + ERR + self.komunikat + R) if self.komunikat else "")
+
+    # lista kategorii / katalogów
+    def pozycje_listy(self):
+        st, res = self.st, []
+        q = self.q.strip()
+        if st.istniejacy:
+            reg = {p["dir"].rstrip("/") for p in st.projekty}
+            for root in ISTNIEJACY_KORZENIE:
+                base = os.path.join(HOME, root)
+                try:
+                    subs = sorted(x for x in os.listdir(base) if not x.startswith(".") and os.path.isdir(os.path.join(base, x)))
+                except OSError:
+                    continue
+                for x in subs:
+                    pth = os.path.join(base, x)
+                    et = "%s/%s" % (root, x)
+                    sc = fuzzy(q, et) if q else 0
+                    if sc is None:
+                        continue
+                    res.append((sc, {"typ": "dir", "dir": pth, "grupa": root, "etykieta": et, "w_herdr": pth in reg}))
+            res.sort(key=lambda x: (x[1]["w_herdr"], x[0], x[1]["etykieta"]))      # niezarejestrowane na początku
+            return [r[1] for r in res]
+        cats = []
+        for k in KATEGORIE:
+            n = sum(1 for p in st.projekty if p["group"] == k)
+            cats.append({"typ": "kat", "grupa": k, "rodzic_dir": os.path.join(HOME, k), "etykieta": k, "n": n})
+        subs = [{"typ": "sub", "grupa": p["group"], "rodzic_dir": p["dir"], "rodzic_nazwa": p["name"], "etykieta": p["name"]}
+                for p in sorted(st.projekty, key=lambda p: (p["group"], p["name"])) if " / " not in p["name"] and p["dir"]]
+        if not q:
+            return cats + [{"typ": "sep", "etykieta": _t("podprojekt w")}] + subs
+        out = []
+        if q[0] in "/~":
+            pth = os.path.expanduser(q)
+            out.append((-1, {"typ": "kat", "grupa": os.path.basename(pth.rstrip("/")).lower() or "inny", "rodzic_dir": pth.rstrip("/"),
+                             "etykieta": _t("inny katalog: ") + q, "n": 0}))
+        for it in cats + subs:
+            sc = fuzzy(q, it["etykieta"] + " " + it["grupa"])
+            if sc is not None:
+                out.append((sc + (0 if it["typ"] == "kat" else 5), it))
+        out.sort(key=lambda x: x[0])
+        return [o[1] for o in out]
+
+    @staticmethod
+    def pion(W, H):
+        """Okno pionowe: komórka terminala jest ok. dwa razy wyższa niż szeroka, więc 2·wiersze > kolumny oznacza wysokie okno."""
+        return H * 2 > W * 1.1
+
+    def lista(self, W, H):
+        st = self.st
+        poz = self.pozycje_listy()
+        sel = [i for i, p in enumerate(poz) if p["typ"] != "sep"]
+        if not sel:
+            self.poz = 0
+        else:
+            self.poz = max(0, min(self.poz, len(sel) - 1))
+        tytul = _t("Katalog do dodania") if st.istniejacy else _t("Gdzie założyć „%s”?") % (st.slug or "…")
+        L = [" " + B + tytul + R, " " + D + "szukaj ▸ " + R + self.q + B + "█" + R, ""]
+        cur_i = sel[self.poz] if sel else -1
+        stos = self.pion(W, H) or W < 72
+        if stos:
+            prev = self.podglad_listy(poz[cur_i] if cur_i >= 0 else None, W - 4)
+            lw = W - 2
+            vis = max(3, H - 7 - len(prev) - 2)
+        else:
+            lw = max(30, W - 36)
+            vis = max(3, H - 6)
+        start = 0
+        if cur_i >= vis:
+            start = cur_i - vis + 1
+        rows = []
+        for i, p in enumerate(poz[start:start + vis], start):
+            on = i == cur_i
+            if p["typ"] == "sep":
+                rows.append(" " + D + "  ── " + p["etykieta"] + " ──" + R)
+                continue
+            if p["typ"] == "kat":
+                t = padv(p["etykieta"], 14) + D + padv(short(p["rodzic_dir"]), 18) + (str(p["n"]) if p["n"] else "") + R
+            elif p["typ"] == "sub":
+                t = "⤷ " + padv(p["etykieta"], 22) + D + p["grupa"] + R
+            else:
+                t = padv(p["etykieta"], 30) + (D + " (w herdr)" + R if p.get("w_herdr") else "")
+            rows.append((" " + A + B + "▸ " + R + A + t + R) if on else ("   " + t))
+        if stos:
+            L.extend(cut(r, lw) for r in rows)
+            L.append("")
+            L.append(" " + D + _t("── podgląd ──") + R)
+            L.extend(" " + x for x in prev)
+        else:
+            prev = self.podglad_listy(poz[cur_i] if cur_i >= 0 else None, W - lw - 3)
+            for k in range(max(len(rows), len(prev))):
+                a = rows[k] if k < len(rows) else ""
+                b = prev[k] if k < len(prev) else ""
+                L.append(padv(cut(a, lw), lw) + " " + D + "│" + R + " " + b)
+        L.append("")
+        L.append(FOOT + " " + D + (_t("↑↓ wybór · Enter · Esc wstecz · wpisz: filtr") if W < 64 else _t("↑↓ wybór · Enter zatwierdź · Esc wstecz · wpisz, by filtrować")) + R)
+        return L
+
+    def podglad_listy(self, it, w):
+        if not it:
+            return [D + _t("brak dopasowań") + R]
+        st = self.st
+        if it["typ"] == "dir":
+            slug = slugify(os.path.basename(it["dir"]))[0]
+            return [B + slug + R, D + "─" * min(w, 24) + R, _t("katalog  ") + A + short(it["dir"]) + R, _t("grupa    ") + it["grupa"],
+                    "", (WARN + _t("już w herdr") + R) if it.get("w_herdr") else D + _t("nowy wpis w pickerze") + R]
+        slug = st.slug or "…"
+        if it["typ"] == "sub":
+            return [B + slug + R, D + "─" * min(w, 24) + R, _t("katalog  ") + A + short(os.path.join(it["rodzic_dir"], slug)) + R,
+                    _t("grupa    ") + it["grupa"], _t("nazwa    %s / %s") % (it["rodzic_nazwa"], slug), "", D + _t("ikonka dziedziczona") + R]
+        return [B + slug + R, D + "─" * min(w, 24) + R, _t("katalog  ") + A + short(os.path.join(it["rodzic_dir"], slug)) + R,
+                _t("grupa    ") + it["grupa"], "", D + _t("w pickerze ` p `:") + R, D + "  " + it["grupa"] + R, "  " + A + "› " + slug + R]
+
+    def propozycje(self, W, H):
+        ctx = self.st.opis.strip()
+        L = [" " + B + _t("Propozycje nazw") + R + "  " + D + "dla „" + ctx[:W - 30] + "”" + R, ""]
+        if not self.kol:
+            L.append(" " + D + (_t("⏳ generuję…") if self.gen_nazw else _t("brak propozycji — Enter na „więcej” spróbuje ponownie")) + R)
+        else:
+            cw = max(12, max(len(n) for k in self.kol for n in k) + 4)
+            per = max(1, (W - 2) // cw)
+            for b0 in range(0, len(self.kol), per):
+                for r in range(5):
+                    cells = []
+                    for c in range(b0, min(len(self.kol), b0 + per)):
+                        k = self.kol[c]
+                        n = k[r] if r < len(k) else ""
+                        on = (c, r) == self.pk and not self.pq
+                        cells.append((A + B + "▸ " + n + R if on else "  " + n))
+                    L.append(" " + "".join(padv(x, cw) for x in cells))
+                    L.append("")
+        if self.gen_nazw and self.kol:
+            L.append(" " + D + "⏳ dochodzi kolejna kolumna…" + R)
+        na_przycisku = (self.pk[1] == 5 or not self.kol) and not self.pq
+        L.append(" " + ((A + B + _t("▸ [ ↻ więcej propozycji ]") + R) if na_przycisku else D + _t("  [ ↻ więcej propozycji ]") + R))
+        L.append("")
+        L.append(" " + D + _t("własna nazwa ▸ ") + R + self.pq + B + "█" + R)
+        L.append("")
+        L.append(FOOT + " " + D + (_t("←→↑↓ · Enter · Esc wstecz") if W < 66 else _t("←→↑↓ wybór · Enter wstaw (albo „więcej”) · wpisz własną · Esc wstecz")) + R)
+        return L
+
+    def opis_ekran(self, W, H):
+        L = [" " + B + _t("Opisz ikonkę") + R, "",
+             " " + D + _t("co ma przedstawiać? ▸ ") + R + self.ik_tekst + B + "█" + R, "",
+             " " + D + _t("np. „mikroskop”, „książka z lupą”, „coś zielonego i spokojnego”") + R,
+             " " + D + _t("Opis działa też przy kolejnych „więcej”. Pusty = bez opisu.") + R, ""]
+        L.append(FOOT + " " + D + (_t("Enter generuj · Esc wstecz") if W < 60 else _t("Enter generuj nowe ikonki · Ctrl-U kasuje · Esc wstecz")) + R)
+        return L
+
+    def dodatki_ekran(self, W, H):
+        st = self.st
+        L = [" " + B + _t("Co jeszcze założyć") + R + "  " + D + (_t("Enter zaznacza · Esc gotowe") if W < 60 else _t("Enter albo spacja zaznacza · Esc / Gotowe kończy")) + R, ""]
+        dost = st.dostepne_dodatki()
+        self.dp = max(0, min(self.dp, len(dost)))
+        for i, (k, n, op) in enumerate(dost):
+            on = i == self.dp
+            box = "[%s]" % (OK + "x" + R if k in st.dodatki else " ")
+            extra = ""
+            if k == "github":
+                extra = "  " + (A + st.konto_gh() + R) + (D + "  ← → konto" + R if len(st.konta) > 1 else D + _t("  (jedyne zalogowane konto)") + R)
+            lab = padv(n, 24)
+            L.append(" " + (A + "▸ " + R if on else "  ") + box + " " + ((B + lab + R) if on else lab) + D + op + R + extra)
+        L.append("")
+        gotowe = self.dp == len(dost)
+        L.append(" " + ((A + B + _t("▸ [ Gotowe ]") + R) if gotowe else D + _t("  [ Gotowe ]") + R))
+        if not st.konta:
+            L.append("")
+            L.append(" " + D + _t("GitHub niedostępny: brak zalogowanego konta gh (gh auth login)") + R)
+        L.append("")
+        L.append(" " + D + _t("Dodatki poza git init wymagają git init w katalogu.") + R)
+        return L
+
+    def karta(self, W, H):
+        st = self.st
+        sp = sprawdz(st)
+        L = [" " + B + _t("Utworzyć projekt?") + R, ""]
+
+        vwid = max(14, min(34, W - 5 - 9 - 26))
+
+        wiersze = self.wiersze_karty()
+        kk = min(self.kk, len(wiersze))
+        cur = wiersze[kk] if kk < len(wiersze) else None
+
+        def w(klawisz, et, val, chk, kursor=False):
+            st_ = znacznik(chk[0]) + " " + chk[1] if chk else ""
+            L.append((A + B + "▸" + R if kursor else " ") + (A + "[%s]" % klawisz + R if klawisz else "   ") + " " + padv(et, 9) + padv(cut(val, vwid), vwid + 1) + st_)
+
+        w("n", _t("Nazwa"), st.wyswietlana() or "—", sp.get("nazwa"), cur == "nazwa")
+        w("k", _t("Katalog"), short(st.katalog()) or "—", sp.get("katalog"), cur == "kat")
+        w("", _t("Grupa"), st.grupa(), sp.get("grupa"))
+        if "ikona" in self.widoczne():
+            w("i", _t("Ikonka"), st.ikonka() or "—", sp.get("ikona"), cur == "ikona")
+        elif st.podprojekt and HOOK:
+            w("", _t("Ikonka"), st.ikonka() or "—", sp.get("ikona"))
+        w("", _t("Plik"), "projekti/" + st.plik_projektu() if False else st.plik_projektu(), sp.get("plik"))
+        dod = [n for k, n, _ in st.dostepne_dodatki() if k in st.dodatki]
+        mk = (A + B + "▸" + R) if cur == "dodatki" else " "
+        if dod:
+            ws = self.zawin(dod, max(12, W - 16))
+            L.append(mk + A + "[d]" + R + " " + padv(_t("Dodatki"), 9) + ws[0])
+            L.extend(" " * 14 + x for x in ws[1:])
+        else:
+            L.append(mk + A + "[d]" + R + " " + padv(_t("Dodatki"), 9) + D + _t("brak") + R)
+        if "github" in st.dodatki and st.konta:
+            gh = sp.get("github")
+            L.append("     " + padv("GitHub", 9) + "%s/%s (prywatne)" % (st.konto_gh(), os.path.basename(st.katalog()) or "…") + (("  " + znacznik(gh[0]) + " " + gh[1]) if gh else ""))
+        L.append("")
+        if sp["blokada"]:
+            L.append(" " + ERR + _t("Nie można zapisać: ") + ", ".join(sp["blokada"]) + R + D + _t("  (popraw pole klawiszem w nawiasie)") + R)
+        else:
+            L.append(" " + ((A + B + _t("▸ Utwórz (Enter)") + R) if cur is None else D + _t("  Utwórz") + R) + "    " + D + _t("↑↓ pole · Esc wróć do formularza") + R)
+        if self.komunikat:
+            L.append(" " + ERR + self.komunikat + R)
+        return L
+
+    def wiersze_karty(self):
+        """Pola karty, do których kursor może skoczyć (Enter = edycja); poza nimi jest przycisk Utwórz."""
+        return [p for p in ("nazwa", "kat", "ikona", "dodatki") if p in self.widoczne()]
+
+    def wynik(self, W, H):
+        L = [" " + B + _t("Zakładam projekt") + R, ""]
+        for lvl, t in self.wyniki:
+            L.append(" " + znacznik(lvl) + " " + t)
+        if any(l == "err" for l, _ in self.wyniki):
+            L += ["", " " + D + _t("Coś się nie udało. Dowolny klawisz zamyka.") + R]
+        return L
+
+    def rysuj(self, W0, H0):
+        """Rysuje w prostokącie nie większym niż MAX_W×MAX_H; w większym oknie (np. wysoki popup na pionowym ekranie)
+        treść jest wyśrodkowana, żeby układ nie rozjeżdżał się po całej wysokości."""
+        W, H = min(W0, MAX_W), min(H0, MAX_H)
+        wew = self.rysuj_wew(W, H)
+        if (W, H) == (W0, H0):
+            return wew
+        lewy = " " * ((W0 - W) // 2)
+        linie = wew[len("\x1b[H\x1b[J"):].split("\r\n")
+        return "\x1b[H\x1b[J" + "\r\n".join([""] * ((H0 - H) // 2) + [lewy + l for l in linie])
+
+    def rysuj_wew(self, W, H):
+        L = {"form": self.forma, "kat": self.lista, "props": self.propozycje, "dodatki": self.dodatki_ekran,
+             "card": self.karta, "run": self.wynik, "opis": self.opis_ekran}[self.ekran](W, H)
+        stopka = [l[1:] for l in L if l.startswith(FOOT)]
+        L = [l for l in L if not l.startswith(FOOT)]
+        if self.pion(W, H) and self.ekran != "kat" and len(L) + len(stopka) < H - 2:
+            L = [""] * ((H - len(L) - len(stopka)) // 3) + L          # krótka treść w wysokim oknie: w górnej trzeciej, nie przyklejona do góry
+        if stopka and self.pion(W, H) and len(L) + len(stopka) < H:
+            L += [""] * (H - len(L) - len(stopka))
+        L += stopka
+        L = [cut(l, W) for l in L]
+        while len(L) > H:
+            for i in range(len(L) - 1, -1, -1):          # za wysoko: najpierw gubimy puste wiersze, od dołu
+                if not L[i].strip():
+                    del L[i]
+                    break
+            else:
+                L = L[:H]
+        return "\x1b[H\x1b[J" + "\r\n".join(L)
+
+    # --- obsługa klawiszy; zwraca "exit0", "exit1" albo None
+    def klawisz(self, e):
+        st = self.st
+        self.komunikat = ""
+        if e == "abort":
+            return "exit1"
+        if self.ekran == "run":
+            return "exit0"
+        if e != "esc":
+            self.esc = False
+        if e in ("pole-", "pole+") and self.ekran != "form":          # L1/R1 poza formularzem = ↑/↓
+            e = "up" if e == "pole-" else "down"
+        h = {"form": self.k_form, "kat": self.k_lista, "props": self.k_props, "dodatki": self.k_dodatki, "card": self.k_karta,
+             "opis": self.k_opis}[self.ekran]
+        return h(e)
+
+    def k_form(self, e):
+        st, f = self.st, self.fokus
+        if e == "esc":
+            if self.esc or not st.nazwa.strip():
+                return "exit1"
+            self.esc = True
+            return None
+        if e == "pole+":
+            self.idz(1)
+        elif e == "pole-":
+            self.idz(-1)
+        elif e in ("down", "tab") and not (f == "nazwa" and e == "tab"):
+            if f == "ikona" and self.ik_akcja < 0:
+                nxt = st.ikona + 5
+                if st.ikony and st.ikona >= 0 and nxt < len(st.ikony) and st.ikony[nxt] != "·":
+                    st.ikona = nxt
+                else:
+                    self.ik_akcja = 0                    # pod ostatnim rzędem są przyciski
+                return None
+            self.idz(1)
+        elif e in ("up", "btab"):
+            if f == "ikona":
+                if self.ik_akcja >= 0 and st.ikony:
+                    self.ik_akcja = -1
+                    return None
+                if self.ik_akcja < 0 and st.ikona >= 5:
+                    st.ikona -= 5
+                    return None
+            self.idz(-1)
+        elif f == "prop":
+            if e == "enter":
+                self.otworz_propozycje()
+        elif f == "nazwa":
+            if e.startswith("ch:"):
+                st.nazwa += e[3:]
+            elif e == "bs":
+                st.nazwa = st.nazwa[:-1]
+            elif e == "clear":
+                st.nazwa = ""
+            elif e == "tab":
+                self.otworz_propozycje()
+            elif e == "enter":
+                self.fokus = "prop"                      # Enter w nazwie przeskakuje pole z propozycjami
+                self.idz(1)
+        elif f == "kat":
+            if e == "enter":
+                self.q, self.poz, self.ekran = "", 0, "kat"
+        elif f == "ikona":
+            if e in ("left", "right") and self.ik_akcja >= 0:
+                self.ik_akcja = max(0, min(len(self.PRZYCISKI_IK) - 1, self.ik_akcja + (-1 if e == "left" else 1)))
+            elif e in ("left", "right") and st.ikony:
+                d = -1 if e == "left" else 1
+                i = st.ikona if st.ikona >= 0 else 0
+                for _ in range(len(st.ikony)):
+                    i = (i + d) % len(st.ikony)
+                    if st.ikony[i] != "·":
+                        break
+                st.ikona = i
+            elif e in ("ch:r", "more"):
+                self.akcja_ikon(0)
+            elif e == "ch:o":
+                self.akcja_ikon(1)
+            elif e == "ch:s":
+                self.akcja_ikon(2)
+            elif e == "enter":
+                if self.ik_akcja >= 0:
+                    self.akcja_ikon(self.ik_akcja)
+                else:
+                    self.idz(1)
+        elif f == "dodatki":
+            if e == "enter":
+                self.ekran = "dodatki"
+        elif f == "dalej":
+            if e == "enter":
+                self.ekran, self.kk = "card", 99
+        return None
+
+    def otworz_propozycje(self):
+        st = self.st
+        if not st.nazwa.strip():
+            self.komunikat = _t("wpisz najpierw opis projektu w polu Nazwa")
+            return
+        st.opis = st.nazwa.strip()
+        self.kol, self.pq, self.pk = [], "", (0, 0)
+        self.ekran = "props"
+        self.generuj_nazwy()
+
+    def akcja_ikon(self, i):
+        """Przyciski pod ikonkami: 0 więcej, 1 opisz, 2 bez ikonki."""
+        st = self.st
+        if i == 0:
+            if not st.slug:
+                self.komunikat = _t("najpierw wpisz nazwę")
+            elif self.gen_ikon:
+                self.komunikat = _t("generuję — chwila")
+            else:
+                self.generuj_ikony()
+        elif i == 1:
+            if not st.slug:
+                self.komunikat = _t("najpierw wpisz nazwę")
+            else:
+                self.ik_tekst, self.ekran = self.ik_opis, "opis"
+        elif st.ikony:
+            st.ikona = -1 if st.ikona >= 0 else 0
+
+    def k_opis(self, e):
+        if e == "esc":
+            self.ekran = "form"
+        elif e == "enter":
+            self.ik_opis = self.ik_tekst.strip()
+            self.ekran = "form"
+            if self.ik_opis:
+                if self.gen_ikon:
+                    self.ik_ponow = True                 # trwa wcześniejsze generowanie; po nim ruszy to z opisem
+                else:
+                    self.generuj_ikony(zastap=True)
+        elif e == "bs":
+            self.ik_tekst = self.ik_tekst[:-1]
+        elif e == "clear":
+            self.ik_tekst = ""
+        elif e.startswith("ch:"):
+            self.ik_tekst += e[3:]
+        return None
+
+    def k_lista(self, e):
+        st = self.st
+        poz = self.pozycje_listy()
+        sel = [p for p in poz if p["typ"] != "sep"]
+        if e == "esc":
+            if self.q:
+                self.q, self.poz = "", 0
+            elif st.istniejacy and not st.kat:
+                return "exit1"
+            else:
+                self.ekran = "form"
+        elif e in ("down", "tab"):
+            self.poz = min(self.poz + 1, max(0, len(sel) - 1))
+        elif e in ("up", "btab"):
+            self.poz = max(0, self.poz - 1)
+        elif e == "home":
+            self.poz = 0
+        elif e == "end":
+            self.poz = max(0, len(sel) - 1)
+        elif e == "bs":
+            self.q, self.poz = self.q[:-1], 0
+        elif e == "clear":
+            self.q, self.poz = "", 0
+        elif e.startswith("ch:"):
+            self.q, self.poz = self.q + e[3:], 0
+        elif e == "enter" and sel:
+            it = sel[self.poz]
+            st.kat = it
+            if it["typ"] == "dir":
+                if not st.nazwa:
+                    st.nazwa = slugify(os.path.basename(it["dir"]))[0]
+                st.dodatki = {"claude"} if not os.path.exists(os.path.join(it["dir"], "CLAUDE.md")) else set()
+                if not os.path.isdir(os.path.join(it["dir"], ".git")):
+                    st.dodatki.add("git")
+                if not os.path.isdir(os.path.join(it["dir"], "backlog")):
+                    st.dodatki.add("backlog")
+                st.dodatki |= EXTRAS & {"autocommit"}
+            elif it["typ"] == "sub":
+                st.dodatki = set()
+            elif not st.dodatki:
+                st.dodatki = set(EXTRAS)
+            if not st.konta:
+                st.dodatki.discard("github")
+            self.ekran = "form"
+            if st.istniejacy and self.fokus == "kat":
+                self.idz(1)
+        return None
+
+    def k_props(self, e):
+        if e == "esc":
+            self.ekran = "form"
+            return None
+        if e == "more":
+            self.generuj_nazwy()
+        elif e == "enter":
+            if self.pq.strip():
+                self.st.nazwa = self.pq.strip()
+            elif self.kol and self.pk[1] < len(self.kol[self.pk[0]]):
+                self.st.nazwa = self.kol[self.pk[0]][self.pk[1]]
+            else:
+                self.generuj_nazwy()                     # kursor na „więcej” albo pusta lista
+                return None
+            self.ekran = "form"
+            self.fokus = "prop"
+            self.idz(1)                                  # dalej za polem propozycji
+        elif e in ("left", "right") and not self.pq and self.kol and self.pk[1] < 5:
+            c, r = self.pk
+            c = max(0, min(len(self.kol) - 1, c + (-1 if e == "left" else 1)))
+            self.pk = (c, min(r, len(self.kol[c]) - 1))
+        elif e in ("up", "down", "tab", "btab") and not self.pq and self.kol:
+            c, r = self.pk
+            if e in ("up", "btab"):
+                r = min(4, len(self.kol[c]) - 1) if r >= 5 else max(0, r - 1)
+            else:
+                r = 5 if r >= len(self.kol[c]) - 1 else r + 1
+            self.pk = (c, r)
+        elif e == "bs":
+            self.pq = self.pq[:-1]
+        elif e == "clear":
+            self.pq = ""
+        elif e.startswith("ch:"):
+            self.pq += e[3:]
+        return None
+
+    def k_dodatki(self, e):
+        st = self.st
+        dost = st.dostepne_dodatki()
+        n = len(dost)
+        if e == "esc":
+            self.ekran = "form"
+        elif e in ("down", "tab"):
+            self.dp = min(self.dp + 1, n)
+        elif e in ("up", "btab"):
+            self.dp = max(0, self.dp - 1)
+        elif e in ("enter", "ch: ", "ch:x"):
+            if self.dp >= n:
+                if e == "enter":
+                    self.ekran = "form"                  # [ Gotowe ]
+            else:
+                st.dodatki.symmetric_difference_update({dost[self.dp][0]})
+        elif e in ("left", "right") and self.dp < n and dost[self.dp][0] == "github" and len(st.konta) > 1:
+            st.konto = (st.konto + (1 if e == "right" else -1)) % len(st.konta)
+        return None
+
+    def k_karta(self, e):
+        st = self.st
+        wiersze = self.wiersze_karty()
+        self.kk = min(self.kk, len(wiersze))
+        if e == "esc":
+            self.ekran = "form"
+        elif e in ("up", "btab"):
+            self.kk = max(0, self.kk - 1)
+        elif e in ("down", "tab"):
+            self.kk = min(len(wiersze), self.kk + 1)
+        elif e in ("ch:n", "ch:k", "ch:i", "ch:d"):
+            self.edytuj_z_karty({"ch:n": "nazwa", "ch:k": "kat", "ch:i": "ikona", "ch:d": "dodatki"}[e])
+        elif e == "enter":
+            if self.kk < len(wiersze):
+                self.edytuj_z_karty(wiersze[self.kk])
+                return None
+            sp = sprawdz(st)
+            if sp["blokada"]:
+                self.komunikat = "popraw: " + ", ".join(sp["blokada"])
+            else:
+                self.ekran = "run"
+                return "run"
+        return None
+
+    def edytuj_z_karty(self, pole):
+        self.ekran = "form"
+        if pole in self.widoczne():
+            self.fokus = pole
+            if pole == "kat":
+                self.q, self.poz, self.ekran = "", 0, "kat"
+            elif pole == "dodatki":
+                self.ekran = "dodatki"
+            else:
+                self.wejscie_pola()
+
+
+def main():
+    istn = "--istniejacy" in sys.argv[1:]
+    st = Stan(istniejacy=istn)
+    st.konta = gh_accounts()
+    if not st.konta:
+        st.dodatki.discard("github")
+    ui = UI(st)
+    if istn:
+        st.dodatki = EXTRAS & {"autocommit"}
+        ui.ekran = "kat"
+
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(t):
+        os.write(fd, t.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(1)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l")
+    code = 1
+    try:
+        size = (0, 0)
+        dirty = True
+        while True:
+            try:
+                size = os.get_terminal_size(fd)
+            except OSError:
+                size = os.terminal_size((80, 24))
+            if dirty:
+                out(ui.rysuj(size.columns, size.lines))
+                dirty = False
+            czas = 0.15 if (ui.gen_ikon or ui.gen_nazw) else 0.3
+            if not select.select([fd], [], [], czas)[0]:
+                if ui.zbierz_generatory() or ui.gen_ikon or ui.gen_nazw:
+                    dirty = True
+                try:
+                    if os.get_terminal_size(fd) != size:
+                        dirty = True
+                except OSError:
+                    pass
+                continue
+            res = None
+            for e in czytaj(fd):
+                res = ui.klawisz(e)
+                if res:
+                    break
+            dirty = True
+            if res == "exit1":
+                code = 1
+                break
+            if res == "exit0":
+                code = 0
+                break
+            if res == "run":
+                out(ui.rysuj(size.columns, size.lines) + "\r\n " + D + _t("zapisuję…") + R)
+                ui.wyniki = wykonaj(st)
+                if all(l == "ok" for l, _ in ui.wyniki):
+                    code = 0
+                    break
+                ui.ekran = "run"
+                out(ui.rysuj(size.columns, size.lines))
+                dirty = False
+                if select.select([fd], [], [], 600)[0]:
+                    os.read(fd, 64)
+                code = 1
+                break
+    finally:
+        restore()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

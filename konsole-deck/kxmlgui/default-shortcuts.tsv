@@ -1,0 +1,85 @@
+# Default keyboard shortcuts of Konsole 25.04.3 (the version in KONSOLE_WERSJA), read from its source code:
+# src/MainWindow.cpp, src/ViewManager.cpp, src/session/SessionController.cpp, src/BookmarkMenu.cpp, src/Application.cpp,
+# src/plugins/{QuickCommands,SSHManager}/*.cpp, plus the standard shortcuts of KDE Frameworks 6 (KStandardShortcut, KXmlGuiWindow).
+# The test PadShortcuts (tests/test_pad_shortcuts.py) compares this table with every key chord the pad layouts send: a chord
+# that Konsole would take has to be switched off in the installed kxmlgui/*.rc (<ActionProperties>), unless Konsole is meant
+# to handle it (paste, font size). A new Konsole version = read the sources again, update this table and KONSOLE_WERSJA.
+#
+# Columns: client<TAB>action<TAB>shortcuts (Qt names, several separated by "; ")<TAB>note
+#   client  konsole  action of the main window, switched off in konsoleui.rc
+#           session  action of the terminal session, switched off in sessionui.rc
+#           plugin   action of a Konsole plugin: it has no name, so no configuration file can switch it off
+#           global   global shortcut (KGlobalAccel), registered only when Konsole runs with --background-mode
+# Only actions with a default shortcut are listed.
+konsole	new-tab	Ctrl+Shift+T
+konsole	new-window	Ctrl+Shift+N
+konsole	close-window	Ctrl+Shift+Q
+konsole	options_show_menubar	Ctrl+Shift+M
+konsole	fullscreen	F11
+konsole	activate-menu	Ctrl+Shift+F10
+konsole	hamburger_menu	Shift+F10	F10 itself is released by Konsole (MainWindow::correctStandardShortcuts)
+konsole	add_bookmark	Ctrl+Shift+B
+konsole	options_configure_keybinding	Ctrl+Alt+,	KStandardShortcut::KeyBindings
+konsole	options_configure	Ctrl+Shift+,	KStandardShortcut::Preferences
+konsole	help_whats_this	Shift+F1	KStandardShortcut::WhatsThis; F1 (help_contents) is released by Konsole
+konsole	open_kcommand_bar	Ctrl+Alt+I	KXmlGuiWindow command bar
+konsole	split-view-left-right	Ctrl+(
+konsole	split-view-top-bottom	Ctrl+)
+konsole	split-view-auto	Ctrl+*
+konsole	expand-active-view	Ctrl+Shift+]	only with split views
+konsole	shrink-active-view	Ctrl+Shift+[	only with split views
+konsole	detach-view	Ctrl+Shift+H	only with split views
+konsole	next-tab	Shift+Right; Ctrl+PgDown	only with several tabs
+konsole	previous-tab	Shift+Left; Ctrl+PgUp	only with several tabs
+konsole	focus-view-above	Ctrl+Shift+Up	only with split views
+konsole	focus-view-below	Ctrl+Shift+Down	only with split views
+konsole	focus-view-left	Ctrl+Shift+Left	only with split views
+konsole	focus-view-right	Ctrl+Shift+Right	only with split views
+konsole	last-used-tab	Ctrl+Tab	only with several tabs
+konsole	last-used-tab-reverse	Ctrl+Shift+Tab	only with several tabs
+konsole	toggle-maximize-current-view	Ctrl+Shift+E	only with split views
+konsole	toggle-zoom-current-view	Ctrl+Shift+Z	only with split views
+konsole	move-tab-to-right	Ctrl+Alt+Right	only with several tabs
+konsole	move-tab-to-left	Ctrl+Alt+Left	only with several tabs
+konsole	semantic-setup-bash	Ctrl+Alt+]
+konsole	toggle-semantic-hints	Ctrl+Alt+[
+konsole	toggle-line-numbers	Ctrl+Alt+\
+konsole	equal-size-view	Ctrl+Shift+\	only with split views
+konsole	switch-to-tab-0	Alt+1	only with several tabs
+konsole	switch-to-tab-1	Alt+2	only with several tabs
+konsole	switch-to-tab-2	Alt+3	only with several tabs
+konsole	switch-to-tab-3	Alt+4	only with several tabs
+konsole	switch-to-tab-4	Alt+5	only with several tabs
+konsole	switch-to-tab-5	Alt+6	only with several tabs
+konsole	switch-to-tab-6	Alt+7	only with several tabs
+konsole	switch-to-tab-7	Alt+8	only with several tabs
+konsole	switch-to-tab-8	Alt+9	only with several tabs
+konsole	switch-to-tab-9	Alt+0	only with several tabs
+session	close-session	Ctrl+Shift+W
+session	edit_copy	Ctrl+Shift+C; Ctrl+Ins
+session	edit_paste	Ctrl+Shift+V; Shift+Ins	wanted: the pad pastes with it (R1 + D-pad up)
+session	paste-selection	Ctrl+Shift+Ins
+session	select-mode	Ctrl+Shift+D
+session	file_save_as	Ctrl+Shift+S	KStandardShortcut::SaveAs
+session	file_print	Ctrl+Shift+P
+session	clear-history-and-reset	Ctrl+Shift+K
+session	next-profile	Ctrl+Alt+N
+session	prev-profile	Ctrl+Alt+M
+session	edit_find	Ctrl+Shift+F
+session	edit_find_next	F3	active once the search bar has been used
+session	edit_find_prev	Shift+F3	active once the search bar has been used
+session	rename-session	Ctrl+Alt+S
+session	copy-input-to-selected-tabs	Ctrl+Shift+.
+session	copy-input-to-none	Ctrl+Shift+/
+session	zmodem-upload	Ctrl+Alt+U
+session	monitor-prompt	Ctrl+Shift+R
+session	monitor-activity	Ctrl+Shift+A
+session	monitor-silence	Ctrl+Shift+I
+session	enlarge-font	Ctrl++; Ctrl+=	wanted: the pad changes the font size with it (L1 + right stick up)
+session	shrink-font	Ctrl+-	wanted: the pad changes the font size with it (L1 + right stick down)
+session	reset-font-size	Ctrl+Alt+0
+plugin	quickcommands-toggle-dock	Ctrl+Shift+F1	"Show Quick Commands" in the Plugins menu; reachable only through the menu bar (hidden here)
+plugin	sshmanager-toggle-dock	Ctrl+Shift+F2	"Show SSH Manager" in the Plugins menu; reachable only through the menu bar (hidden here)
+plugin	quickcommands-quick-access	Ctrl+Alt+G
+plugin	sshmanager-quick-access	Ctrl+Alt+H
+global	toggle-background-window	Ctrl+Shift+F12	only with --background-mode, which this setup never uses

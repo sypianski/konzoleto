@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Skok na początek ostatniej odpowiedzi Claude Code, czyli ostatniego bloku TEKSTU asystenta (końcowe podsumowanie po
+wszystkich wywołaniach narzędzi), a nie ostatniego promptu. Skrót ctrl+alt+j = stuknięcie R3 na padzie.
+
+Działa w zwykłym widoku pełnoekranowym (bez transkryptu): Ctrl+End (na dół), potem czytamy ekran panelu (herdr pane read =
+dokładnie okno) i szukamy od dołu wiersza zaczynającego blok tekstu: „● zdanie” (blok narzędzia to „● Nazwa(…)” albo
+„… (MCP)(…)” albo opis narzędzia z wierszem wyniku ⎿ pod spodem). Nie ma go w oknie → PageUp (pół ekranu w górę) i od nowa. Znaleziony wiersz leżący w dolnej połowie okna
+podciągamy jednym PageDown, więc blok zaczyna się w górnej połowie. Powrót na dół: Ctrl+End (L3 na padzie).
+herdr send-keys nie zna PageUp/PageDown/Ctrl+End, więc wysyłamy surowe sekwencje terminala przez send-text.
+Nic nie znaleziono (np. odpowiedź to same narzędzia) → zostajemy na dole.
+Zabezpieczenie: tylko panel z agentem claude.
+Serwer herdr (herdr.service) ma okrojony PATH bez ~/.local/bin — stąd jawna ścieżka do herdr.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERDR = os.environ.get("HERDR_BIN_PATH") or os.path.expanduser("~/.local/bin/herdr")
+PGUP, PGDN, BOTTOM = "\x1b[5~", "\x1b[6~", "\x1b[1;5F"   # PageUp, PageDown, Ctrl+End
+MAX_PAGES = 60                    # górna granica przewijania w górę (60 × pół ekranu)
+TOOL = re.compile(r"^● (?:[\w.\-:]+\(|.*\(MCP\)\()")   # „● Bash(…”, „● Read(…”, „● nazwa - narzędzie (MCP)(…”
+
+
+def herdr(*args):
+    return subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=5).stdout
+
+
+def find_pane():
+    pane = os.environ.get("HERDR_ACTIVE_PANE_ID", "")
+    agents = json.loads(herdr("agent", "list") or "{}").get("result", {}).get("agents", [])
+    if not pane:
+        pane = next((a["pane_id"] for a in agents if a.get("focused")), "")
+    claude = any(a["pane_id"] == pane and a.get("agent") == "claude" for a in agents)
+    return pane if claude else ""
+
+
+def block_kind(lines, i):
+    """Rodzaj bloku zaczynającego się w wierszu i: „tool” (zaraz pod nagłówkiem jest wiersz wyniku ⎿), „text” albo None, gdy
+    okno ucina blok, zanim to widać. Samo „● nazwa(…)” nie wystarcza: Bash pokazuje w nagłówku opis, np. „● Drobne wywołanie 12”."""
+    if TOOL.match(lines[i]):
+        return "tool"
+    for l in lines[i + 1:i + 9]:
+        if l.lstrip().startswith("⎿"):
+            return "tool"
+        if not l.strip() or l.startswith("● ") or l.startswith("─"):
+            return "text"
+    return None
+
+
+def text_rows(lines):
+    """Numery wierszy (od 0), w których zaczyna się blok tekstu asystenta."""
+    return [i for i, l in enumerate(lines) if l.startswith("● ") and block_kind(lines, i) == "text"]
+
+
+def main():
+    pane = find_pane()
+    if not pane:
+        return
+    screen = lambda: herdr("pane", "read", pane).splitlines()
+    send = lambda seq: (herdr("pane", "send-text", pane, seq), time.sleep(0.2))
+    send(BOTTOM)
+    for _ in range(MAX_PAGES):
+        lines = screen()
+        rows = text_rows(lines)
+        if rows:
+            if rows[-1] >= len(lines) // 2:             # w dolnej połowie: pół ekranu niżej, blok ląduje w górnej
+                send(PGDN)
+                if not text_rows(screen()):             # zniknął z okna (nie powinno się zdarzyć): cofamy
+                    send(PGUP)
+            return
+        send(PGUP)
+    send(BOTTOM)                                        # nic nie znaleziono: zostajemy na dole
+
+
+def _dziennik(nazwa):
+    """Wpis „zdarzenie” w dzienniku użycia (nauka w ściągawce pada, herdr-sciagawka); błąd nie przerywa akcji."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+        import konzoleto_sciezki
+        konzoleto_sciezki.dziennik("zdarzenie", nazwa, nazwa, "zdarzenie:" + nazwa)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+if __name__ == "__main__":
+    _dziennik("skok-odpowiedz")
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        print("herdr-skok-odpowiedz:", e, file=sys.stderr)

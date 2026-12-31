@@ -1,0 +1,63 @@
+# menu-ikony.tsv — ikony pozycji domyślnego menu pod B (herdr-menu-siatka): akcja<TAB>ikona<TAB>etykieta (informacyjnie).
+# Klucz = akcja bez prefiksu herdr: (dla promptu: cały tekst akcji; są tu teksty z menu.tsv i z menu.en.tsv).
+# Ikona = jedno emoji o szerokości 2 (inne odpadają). Pozycja bez wpisu ma puste miejsce. Kategorie nie mają ikon.
+# Własne ikony: menu-ikony.tsv obok własnej listy (~/.config/konzoleto/); gdy go tam nie ma, obowiązuje ten plik.
+kontynuuj	⏩	kontynuuj
+continue	⏩	continue
+tak	👍	tak
+yes	👍	yes
+nie	🚫	nie
+no	🚫	no
+Na czym stoimy? Krótko: co zrobione, co w toku, co czeka na mnie.	🤔	na czym stoimy?
+Where do we stand? Briefly: what is done, what is in progress, what is waiting for me.	🤔	where do we stand?
+Podsumuj w kilku punktach, co zostało zrobione, a co jeszcze nie.	🏁	podsumuj
+Summarize in a few points what has been done and what has not yet.	🏁	summarize
+Co jest następnym krokiem? Zaproponuj jeden i krótko uzasadnij.	🧭	co dalej?
+What is the next step? Suggest one and justify it briefly.	🧭	what next?
+Sprawdź aktualny stan i krótko powiedz, co widzisz.	👀	sprawdź
+Check the current state and say briefly what you see.	👀	check
+Uruchom testy i napraw to, co nie przechodzi.	🧪	uruchom testy
+Run the tests and fix whatever fails.	🧪	run the tests
+Zaproponuj plan w kilku punktach, bez pisania kodu.	📐	plan bez kodu
+Propose a plan in a few points, without writing code.	📐	plan, no code
+Przejrzyj zmiany z tej sesji i wskaż problemy.	🔍	przejrzyj zmiany
+Review the changes from this session and point out problems.	🔍	review the changes
+Zrób commit zmian z tej sesji, bez push.	📦	commit
+Commit the changes from this session, do not push.	📦	commit changes
+/model…	🧠	/model…
+/effort…	⚡	/effort…
+/compact	🧳	/compact
+/clear…	🧹	/clear…
+/resume	🔁	/resume
+/rewind	⏪	/rewind
+/usage	📊	/usage
+/help	📖	/help
+/exit	🚪	/exit
+new_project	🆕	Nowy projekt
+add_project	🧷	Dodaj katalog
+open_project	📁	Otwórz projekt
+new_workspace	🏠	Projekt tutaj
+close_workspace	🚪	Zamknij projekt
+rename_workspace	🔖	Nazwa projektu
+new_tab	➕	Nowe okno
+close_tab	❌	Zamknij okno
+rename_tab	📛	Nazwa okna
+split_right	🔀	Nowy pane →
+close_pane	❎	Zamknij pane
+rename_pane	🔡	Nazwa pane
+equalize	📏	Wyrównaj pane'y
+zoom	🔭	Zoom
+wyczysc	🧹	Wyczyść ekran
+swap_left	👈	Zamień z lewym
+swap_right	👉	Zamień z prawym
+pane_to_tab	🪟	Wyrwij: okno
+pane_to_workspace	🛫	Wyrwij: projekt
+jump_agent	🤖	Agent czekający
+tasks	✅	Zadania z backlogu
+open_link	🔗	Link na Decku
+open_deck	📚	Otwórz na Decku (PDF, EPUB)
+copy_cmd	📋	Kopiuj komendę
+paste	📥	Wklej
+font_smaller	🔍	Mniejsza czcionka
+font_bigger	🔎	Większa czcionka
+reload_config	🔄	Odśwież config herdr

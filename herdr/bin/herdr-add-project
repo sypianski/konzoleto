@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Projekt herdr-plus dla istniejącego katalogu (prefix+shift+o, menu herdr). Od 27 XI 2026 formularz w herdr-nowy-projekt.
+exec python3 "$(dirname "$(readlink -f "$0")")/herdr-nowy-projekt" --istniejacy "$@"

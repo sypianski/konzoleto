@@ -1,0 +1,11 @@
+# kimi-mapa.tsv — komendy z menu, kół i skrótów pada przepisywane, gdy panel z fokusem prowadzi Kimi Code (herdr pane: agent = kimi).
+# Format: akcja jak w menu.tsv<TAB>akcja dla Kimi. „-” = Kimi nie ma odpowiednika: nic nie idzie do panelu, a herdr pokazuje powiadomienie.
+# Klucz = tekst akcji dokładnie jak w menu.tsv/skroty.tsv (z końcowym … włącznie: bez … = z Enterem).
+# Czego tu nie ma, idzie bez zmian: zwykłe prompty (to tekst) oraz komendy takie same w Kimi (/clear, /exit, /compact, /usage, /help…).
+# Reguła poza tabelą (herdr-menu): komenda z dwukropkiem w nazwie (/wtyczka:polecenie) to polecenie wtyczki Claude Code,
+# więc Kimi jej nie ma → jak „-”.
+# Własna tabela: ~/.config/konzoleto/kimi-mapa.tsv (wygrywa z tą z repo).
+/model…	/model…
+/rewind	/undo
+/resume	/sessions
+/effort…	-

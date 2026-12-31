@@ -1,0 +1,110 @@
+# menu.en.tsv — default menu under B (herdr-menu) and the stick wheels (herdr-kolo), English twin of menu.tsv: used when
+# the language is English (KONZOLETO_LANG, ~/.config/konzoleto/lang, LANG) and you have no list of your own.
+# Your own list: copy this file to ~/.config/konzoleto/menu.tsv and edit it there. Your copy wins over the repo list, updates
+# never touch it and it is never translated. Lookup order: $HERDR_MENU_LIST, ~/.config/konzoleto/menu.tsv,
+# <repo>/private/menu.tsv, then the default from the repo.
+# Format: tab<TAB>group<TAB>label[<TAB>action]. Without an action, the label is the action. The action type comes from its start:
+#   herdr:name       herdr action (case in herdr/bin/herdr-menu; the names are the same as in the Polish list)
+#   klawisze:K1 K2   keys sent to the pane (herdr pane send-keys), e.g. klawisze:esc  (the word "klawisze" is the keyword, keep it)
+#   anything else    text typed into the pane and confirmed with Enter; ending with … it goes WITHOUT Enter (with a trailing
+#                    space, unless it ends with / or is "?" or "!").
+# A row "tab<TAB>group<TAB>-" is an empty gap (in the menu) or an empty field (in a wheel).
+# Tab and group names (menu, koło, prompty, komendy, okna i projekty, panele, nawigacja, deck, herdr, praca, sesja) are KEYS
+# and stay as in the Polish list: herdr-menu looks for the group "prompty" for the Y tap, the pad layout opens the wheel sets
+# by name, the usage log and counters use them. On screen herdr-menu-siatka shows the category names in English.
+# Tab "menu": group = category (tile) of the menu under B. The first row of "prompty" is the Y tap on the pad (sent to the
+# pane without Enter).
+# Tab "koło" (the wheels, hidden in the menu): group = set, at most 8 fields of a 3×3 grid, clockwise from the top:
+# ↑ ↗ → ↘ ↓ ↙ ← ↖. The pad layout opens four sets: "prompty" (right stick), "komendy" (left stick), "praca" (Y + left stick)
+# and "sesja" (X + left stick); the last two open only with ↑ → ↓ ←, the diagonals are picked with the D-pad in the open
+# wheel. Sets "NAME+X" and "NAME+Y" are variants of the same cell under X and Y. Field label = "glyph/emoji caption"
+# (glyph: one character; emoji of width 2).
+# Commands starting with / are Claude Code commands; for another agent replace them in your own list (Kimi Code: kimi-mapa.tsv).
+# Item icons: menu-ikony.tsv next to the list (action<TAB>icon). Changes work at once, no restart.
+#! zakładki
+#! ukryte koło
+#! jedna-siatka
+koło	prompty	?/🤔 where do we stand?	Where do we stand? Briefly: what is done, what is in progress, what is waiting for me.
+koło	prompty	▶/⏩ continue	continue
+koło	prompty	✔/✅ it works	It works, carry on.
+koło	prompty	⚑/🏁 summarize	Summarize in a few points what has been done and what has not yet.
+koło	prompty	⬆/📦 commit changes	Commit the changes from this session, do not push.
+koło	prompty	→/🧭 what next?	What is the next step? Suggest one and justify it briefly.
+koło	prompty	×/❌ it does not work	It does not work. Find the cause before you change anything.
+koło	prompty	◉/👀 check	Check the current state and say briefly what you see.
+koło	komendy	M/🧠 /model (no Enter)	/model…
+koło	komendy	C/🧳 /compact	/compact
+koło	komendy	↺/🔁 /resume	/resume
+koło	komendy	-
+koło	komendy	∅/🧹 /clear (no Enter)	/clear…
+koło	komendy	-
+koło	komendy	«/⏪ /rewind	/rewind
+koło	komendy	H/📖 /help	/help
+koło	praca	T/🧪 run the tests	Run the tests and fix whatever fails.
+koło	praca	-
+koło	praca	P/📐 plan, no code	Propose a plan in a few points, without writing code.
+koło	praca	-
+koło	praca	R/🔍 review the changes	Review the changes from this session and point out problems.
+koło	praca	-
+koło	praca	W/💡 explain simpler	Explain what you wrote last in simpler terms.
+koło	sesja	B/💬 /btw (no Enter)	/btw…
+koło	sesja	-
+koło	sesja	E/⚡ /effort (no Enter)	/effort…
+koło	sesja	-
+koło	sesja	X/🚪 /exit	/exit
+koło	sesja	-
+koło	sesja	U/📊 /usage	/usage
+menu	prompty	continue
+menu	prompty	yes
+menu	prompty	no
+menu	prompty	-
+menu	prompty	where do we stand?	Where do we stand? Briefly: what is done, what is in progress, what is waiting for me.
+menu	prompty	summarize	Summarize in a few points what has been done and what has not yet.
+menu	prompty	what next?	What is the next step? Suggest one and justify it briefly.
+menu	prompty	check	Check the current state and say briefly what you see.
+menu	prompty	-
+menu	prompty	run the tests	Run the tests and fix whatever fails.
+menu	prompty	plan, no code	Propose a plan in a few points, without writing code.
+menu	prompty	review the changes	Review the changes from this session and point out problems.
+menu	prompty	commit changes	Commit the changes from this session, do not push.
+menu	komendy	/model…
+menu	komendy	/effort…
+menu	komendy	/compact
+menu	komendy	/clear…
+menu	komendy	-
+menu	komendy	/resume
+menu	komendy	/rewind
+menu	komendy	/usage
+menu	komendy	/help
+menu	komendy	/exit
+menu	okna i projekty	New project	herdr:new_project
+menu	okna i projekty	Add a directory	herdr:add_project
+menu	okna i projekty	Open project	herdr:open_project
+menu	okna i projekty	Project here	herdr:new_workspace
+menu	okna i projekty	Close project	herdr:close_workspace
+menu	okna i projekty	Rename project	herdr:rename_workspace
+menu	okna i projekty	-
+menu	okna i projekty	New window	herdr:new_tab
+menu	okna i projekty	Close window	herdr:close_tab
+menu	okna i projekty	Rename window	herdr:rename_tab
+menu	panele	New pane →	herdr:split_right
+menu	panele	Close pane	herdr:close_pane
+menu	panele	Rename pane	herdr:rename_pane
+menu	panele	Equalize panes	herdr:equalize
+menu	panele	Zoom	herdr:zoom
+menu	panele	Clear screen	herdr:wyczysc
+menu	panele	-
+menu	panele	Swap with left	herdr:swap_left
+menu	panele	Swap with right	herdr:swap_right
+menu	panele	Break out: window	herdr:pane_to_tab
+menu	panele	Break out: project	herdr:pane_to_workspace
+menu	nawigacja	Waiting agent	herdr:jump_agent
+menu	nawigacja	Backlog tasks	herdr:tasks
+menu	deck	Link on the Deck	herdr:open_link
+menu	deck	Open on the Deck (PDF, EPUB)	herdr:open_deck
+menu	deck	Copy a command	herdr:copy_cmd
+menu	deck	Paste	herdr:paste
+menu	deck	-
+menu	deck	Smaller font	herdr:font_smaller
+menu	deck	Bigger font	herdr:font_bigger
+menu	herdr	Reload herdr config	herdr:reload_config

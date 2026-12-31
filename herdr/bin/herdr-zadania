@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""Wybierak zadań z backlogu pod pad: zaznacz kilka niezaczętych tasków i wyślij je do panelu jako polecenie dla agenta (tasks-prompt.txt w nakładce).
+
+Użycie: herdr-zadania [--lista [tryb]] [--sucho] [katalog]
+  bez flag     popup: lista tasków „To Do" backlogu projektu panelu, z którego otwarto menu (HERDR_ACTIVE_PANE_ID)
+  --lista      tylko wypisz posortowane taski (tryb: ważność|a-z|numer|najnowsze), bez menu
+  --sucho      po zatwierdzeniu wypisz komendę zamiast wysłać ją do panelu
+  katalog      szukaj backlogu od tego katalogu (domyślnie katalog panelu, a bez herdr — bieżący)
+Klawisze: L1/R1 (ctrl+alt+f/o) albo ←/→ = tryb sortowania, ↑/↓ = zadanie (zawija), Enter/Spacja = zaznacz/odznacz
+(A na padzie), Enter na ostatnim wierszu „▶ Wyślij" = wysłanie, Esc/B = wyjście bez wysyłania, a = zaznacz wszystko / nic.
+Szukanie (22 XI 2026): `/` otwiera filtr fuzzy po numerze i tytule (zaznaczenia przeżywają zmianę filtra); w trakcie pisania
+Enter albo Tab kończy pisanie i zostawia filtr (potem Enter/Spacja zaznacza), Esc czyści filtr, drugi Esc wychodzi. `m` skacze na wiersz
+„▶ Wyślij" (lista jest płaska, więc „więcej ▸" jak w menu pod B tu nie ma). Lewa gałka ↑/↓ (kółko myszy z rado) przewija panel opisu, a nie rozmowę; na klawiaturze [ i ] robią to samo. Przewinięcie
+wraca na początek po zmianie zadania. Wymaga raportów myszy SGR (włączane w popupie), które herdr przekazuje popupowi.
+Sortowanie: ważność (priorytet high→low, potem numer), a–z (po polsku, wg tytułu), numer, najnowsze (data utworzenia).
+Zaznaczenie przeżywa zmianę sortowania i niesie kolejność odhaczania: numer w nawiasie to miejsce w komendzie.
+
+Ekran: u góry lista (jedno zadanie = jedna lub kilka linii: tytuł zawija się z wcięciem pod tytułem, numer jest bez wspólnego
+prefiksu „TASK-"), pod nią panel opisu wybranego zadania (reszta wysokości; lista nie zajmuje więcej niż ~55%): priorytet, data, etykiety, zależności,
+opis, kryteria akceptacji i notatki z pliku taska. Za długi opis kończy się „…". Przy wierszu „Wyślij" panel pokazuje komendę
+i zaznaczone taski po kolei.
+
+Taski czyta wprost z backlog/tasks/*.md, bo `backlog task list --plain` nie zna daty utworzenia, zależności ani treści.
+„Niezaczęty" = status równy default_status z backlog/config.yml (zwykle „To Do"). Task, którego zależność nie jest Done,
+dostaje znacznik ⛓ i opis w panelu, ale da się go zaznaczyć: kolejność układa agent.
+
+Silnik klawiszy to read_keys z herdr-tabmenu (trzeba uruchomić jako popup herdr: tylko tam L1/R1 docierają do programu).
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import termios
+import textwrap
+import time
+
+try:
+    import yaml
+except ImportError:          # main() says so on the screen; the popup would otherwise close with an unseen traceback
+    yaml = None
+
+HOME = os.path.expanduser("~")
+HERDR = os.environ.get("HERDR_BIN_PATH") or "herdr"
+TABMENU = os.path.join(os.path.dirname(os.path.realpath(__file__)), "herdr-tabmenu")
+PANE = os.environ.get("HERDR_ACTIVE_PANE_ID") or os.environ.get("HERDR_PANE_ID") or ""
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
+
+TXT = konzoleto_sciezki.Teksty({
+    "title": ("zadania · ", "tasks · "),
+    "send": ("▶ Wyślij do agenta", "▶ Send to the agent"),
+    "prompt_tasks": ("Wykonaj zadania z backlogu tego projektu: {tasks}", "Work on these tasks from this project's backlog: {tasks}"),
+    "send_empty": (" — najpierw coś zaznacz", " — mark something first"),
+    "send_help": ("Zaznacz zadania (Enter / A), potem wróć tu i wyślij.", "Mark tasks (Enter / A), then come back here and send."),
+    "no_priority": ("bez priorytetu", "no priority"),
+    "created": ("utw. ", "created "),
+    "waiting": ("⛓ czeka na: ", "⛓ waiting for: "),
+    "criteria": ("Kryteria akceptacji", "Acceptance criteria"),
+    "notes": ("Notatki", "Notes"),
+    "h_typing": ("pisz = szukaj · ↑↓ zadanie · Enter/Tab kończy pisanie · Esc czyści",
+                 "type = search · ↑↓ task · Enter/Tab ends typing · Esc clears"),
+    "h_sort": ("L1 R1 sortowanie", "L1 R1 sorting"),
+    "h_task": ("↑↓ zadanie", "↑↓ task"),
+    "h_scroll": ("lewa gałka opis", "left stick description"),
+    "h_mark": ("A zaznacz", "A mark"),
+    "h_search": ("/ szukaj", "/ search"),
+    "h_send": ("m wyślij", "m send"),
+    "h_clears": (" czyści", " clears"),
+    "no_backlog": ("brak backlog/ w %s ani wyżej", "no backlog/ in %s or above"),
+    "no_yaml": ("brakuje modułu Pythona PyYAML (pakiet python-yaml albo python3-yaml)",
+                "the Python module PyYAML is missing (package python-yaml or python3-yaml)"),
+    "no_tasks": ("brak niezaczętych tasków w %s", "no tasks left to start in %s"),
+})
+MODES = ("ważność", "a-z", "numer", "najnowsze")     # keys: sort_tasks and the --lista argument; the bar shows MODE_NAMES
+MODE_NAMES = konzoleto_sciezki.Teksty({"ważność": ("ważność", "priority"), "a-z": ("a-z", "a-z"), "numer": ("numer", "number"),
+                                       "najnowsze": ("najnowsze", "newest")})
+PRIORITY = {"high": 0, "medium": 1, "low": 2}
+PRIORITY_MARK = {"high": "▲", "medium": "▪", "low": "▽"}
+ALPHABET = "aąbcćdeęfghijklłmnńoópqrsśtuvwxyzźż"
+ORDER = {ch: i for i, ch in enumerate(ALPHABET)}
+SEND_LABEL = TXT["send"]
+LIST_SHARE = 55          # lista bierze tylko tyle miejsca, ile potrzebuje, ale nie więcej niż tyle % wysokości; reszta to panel opisu
+PANEL_MIN = 4
+LIST_MIN = 5
+WHEEL = re.compile(rb"\x1b\[<(\d+);\d+;\d+[Mm]")   # raport myszy SGR: kółko to przyciski 64 (w górę) i 65 (w dół)
+TASK_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]*-\d+(\.\d+)*")
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # a task file must not drive the terminal
+MIN_TITLE = 20           # węższego tytułu nie zawijamy, tylko ucinamy
+
+
+def load_tabmenu():
+    loader = importlib.machinery.SourceFileLoader("herdr_tabmenu", TABMENU)
+    spec = importlib.util.spec_from_loader("herdr_tabmenu", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def find_backlog(start):
+    """Najbliższy katalog (od start w górę) z backlog/tasks, albo None."""
+    d = os.path.realpath(start)
+    while True:
+        if os.path.isdir(os.path.join(d, "backlog", "tasks")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def pane_cwd():
+    try:
+        r = subprocess.run([HERDR, "pane", "current", "--pane", PANE], capture_output=True, text=True, timeout=5)
+        p = json.loads(r.stdout)["result"]["pane"]
+        return p.get("foreground_cwd") or p.get("cwd")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return None
+
+
+def clean(value):
+    """Strings of a parsed front matter without control characters: a YAML escape (\\e, \\x1b, \\u202e) passes the raw-text filter."""
+    if isinstance(value, str):
+        return " ".join(CONTROL.sub("", value).split())
+    if isinstance(value, dict):
+        return {clean(k): clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [clean(v) for v in value]
+    return value
+
+
+def read_task(path):
+    """(frontmatter, treść po nim) albo (None, "")."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = CONTROL.sub("", f.read())
+    except (OSError, UnicodeDecodeError):
+        return None, ""
+    if not text.startswith("---"):
+        return None, ""
+    end = text.find("\n---", 3)
+    if end < 0:
+        return None, ""
+    try:
+        data = yaml.safe_load(text[3:end])
+    except yaml.YAMLError:
+        return None, ""
+    return (clean(data), text[end + 4:]) if isinstance(data, dict) else (None, "")
+
+
+def section(body, name):
+    m = re.search(r"<!-- SECTION:%s:BEGIN -->\s*(.*?)\s*<!-- SECTION:%s:END -->" % (name, name), body, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def criteria(body):
+    """Kryteria akceptacji jako lista (numer, tekst, odhaczone)."""
+    m = re.search(r"<!-- AC:BEGIN -->(.*?)<!-- AC:END -->", body, re.S)
+    out = []
+    for line in (m.group(1) if m else "").splitlines():
+        c = re.match(r"\s*- \[([ xX])\] (?:#(\d+) )?(.*)", line)
+        if c:
+            out.append((c.group(2) or str(len(out) + 1), c.group(3).strip(), c.group(1) != " "))
+    return out
+
+
+def number(task_id):
+    digits = "".join(ch for ch in str(task_id) if ch.isdigit())
+    return int(digits) if digits else 10**9
+
+
+def load_tasks(root):
+    """Taski o statusie domyślnym (niezaczęte) jako lista słowników; waiting = zależności jeszcze nie Done."""
+    try:
+        with open(os.path.join(root, "backlog", "config.yml"), encoding="utf-8") as f:
+            todo = str((yaml.safe_load(f) or {}).get("default_status") or "To Do")
+    except (OSError, yaml.YAMLError):
+        todo = "To Do"
+    tasks_dir = os.path.join(root, "backlog", "tasks")
+    meta = {}
+    for name in sorted(os.listdir(tasks_dir)):
+        if not name.endswith(".md"):
+            continue
+        fm, body = read_task(os.path.join(tasks_dir, name))
+        if fm and TASK_ID.fullmatch(str(fm.get("id") or "")):       # the id is typed into the pane
+            meta[str(fm["id"]).upper()] = (fm, body)
+    status = {i: str(fm.get("status", "")).strip().lower() for i, (fm, _) in meta.items()}
+    tasks = []
+    for tid, (fm, body) in meta.items():
+        if status[tid] != todo.lower():
+            continue
+        deps = [str(d).upper() for d in (fm.get("dependencies") or [])]
+        waiting = [d for d in deps if d in status and status[d] != "done"]   # brak pliku = zarchiwizowany, czyli gotowy
+        tasks.append({
+            "id": tid,
+            "title": str(fm.get("title", "")).strip(),
+            "priority": str(fm.get("priority", "") or "").lower(),
+            "created": str(fm.get("created_date", "") or ""),
+            "labels": [str(x) for x in (fm.get("labels") or [])],
+            "waiting": [(d, meta[d][0].get("status", "")) for d in waiting],
+            "description": section(body, "DESCRIPTION"),
+            "criteria": criteria(body),
+            "notes": section(body, "NOTES"),
+        })
+    return tasks
+
+
+def polish_key(text):
+    return [ORDER.get(ch, 1000 + ord(ch)) for ch in text.casefold()]
+
+
+def sort_tasks(tasks, mode):
+    if mode == "a-z":
+        return sorted(tasks, key=lambda t: (polish_key(t["title"]), number(t["id"])))
+    if mode == "numer":
+        return sorted(tasks, key=lambda t: number(t["id"]))
+    if mode == "najnowsze":
+        return sorted(tasks, key=lambda t: (t["created"], number(t["id"])), reverse=True)
+    return sorted(tasks, key=lambda t: (PRIORITY.get(t["priority"], 3), number(t["id"])))
+
+
+def common_prefix(tasks):
+    """Wspólny początek ID do końca ostatniego myślnika („TASK-"), który w liście jest tylko szumem."""
+    p = os.path.commonprefix([t["id"] for t in tasks])
+    return p[: p.rfind("-") + 1] if "-" in p else ""
+
+
+def wrap(text, width, indent=""):
+    """Zawija tekst z zachowaniem akapitów i wypunktowań (wypunktowanie wisi z wcięciem)."""
+    out = []
+    for line in text.splitlines():
+        line = line.rstrip()
+        if not line.strip():
+            out.append("")
+            continue
+        lead = re.match(r"\s*(?:[-*]|\d+[.)])\s+", line)
+        sub = indent + " " * (len(lead.group(0)) if lead else 0)
+        out += textwrap.wrap(line, width, initial_indent=indent, subsequent_indent=sub,
+                             replace_whitespace=False, break_long_words=True) or [""]
+    return out
+
+
+def detail_lines(t, width):
+    """Panel opisu wybranego taska jako lista (tekst, styl SGR)."""
+    head = [t["id"], t["priority"] or TXT["no_priority"]]
+    if t["created"]:
+        head.append(TXT["created"] + t["created"][:10])
+    if t["labels"]:
+        head.append("#" + " #".join(t["labels"]))
+    lines = [(l, "1") for l in wrap(" · ".join(head), width)]
+    if t["waiting"]:
+        lines += [(l, "") for l in wrap(TXT["waiting"] + ", ".join("%s (%s)" % w for w in t["waiting"]), width)]
+    if t["description"]:
+        lines += [("", "")] + [(l, "") for l in wrap(t["description"], width)]
+    if t["criteria"]:
+        lines += [("", ""), (TXT["criteria"], "1")]
+        for n, text, done in t["criteria"]:
+            lines += [(l, "") for l in wrap(("☑" if done else "☐") + " " + text, width, "  ")]
+    if t["notes"]:
+        lines += [("", ""), (TXT["notes"], "1")] + [(l, "") for l in wrap(t["notes"], width)]
+    return lines
+
+
+def send_lines(picked, by_id, width):
+    """Panel wiersza „Wyślij": komenda i zaznaczone taski po kolei."""
+    if not picked:
+        return [(TXT["send_help"], "2")]
+    lines = [(l, "1") for l in wrap(task_prompt(picked), width, "")] + [("", "")]
+    for i, tid in enumerate(picked, 1):
+        lines += [(l, "") for l in wrap("%d. %s  %s" % (i, tid, by_id[tid]["title"]), width, "")]
+    return lines
+
+
+def read_events(fd, tabmenu):
+    """Zdarzenia z wejścia: kółko myszy jako "wheelup"/"wheeldown", reszta przez read_keys herdr-tabmenu.
+
+    read_keys czyta sam z deskryptora, więc bajty bez raportów myszy podajemy mu przez rurę."""
+    data = os.read(fd, 256)
+    wheel = []
+    for m in WHEEL.finditer(data):
+        b = int(m.group(1))
+        if b & 64 and b & 2 == 0:
+            wheel.append("wheeldown" if b & 1 else "wheelup")
+    rest = WHEEL.sub(b"", data)
+    keys = []
+    if rest:
+        r, w = os.pipe()
+        try:
+            os.write(w, rest)
+            keys = tabmenu.read_keys(r, True)    # tryb „szukaj": znaki dochodzą jako ch:<znak>, goły Esc jako esc
+        finally:
+            os.close(r)
+            os.close(w)
+    return keys + wheel
+
+
+def run_menu(tabmenu, project, tasks):
+    """Rysuje listę; zwraca zaznaczone id w kolejności odhaczania albo None przy wyjściu bez wysyłki."""
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(s):
+        os.write(fd, s.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+    out("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h")
+
+    strip = common_prefix(tasks)
+    by_id = {t["id"]: t for t in tasks}
+    num_w = max(len(t["id"]) - len(strip) for t in tasks)
+    mode, cur, top = 0, 0, 0
+    scroll, panel_key = 0, None               # przesunięcie panelu opisu; wraca na 0 przy zmianie zadania
+    picked = []                               # id w kolejności odhaczania
+    query, typing = "", False                 # filtr fuzzy `/`: zapytanie i tryb pisania (litery to wtedy tekst)
+
+    def matches(t):
+        return not query or tabmenu.fuzzy_score(query, "%s %s" % (t["id"], t["title"]), "") is not None
+
+    ordered = sort_tasks(tasks, MODES[mode])
+
+    def block(i, W):
+        """Linie jednego wiersza listy jako (tekst, styl SGR); styl bez kursora."""
+        if i == len(ordered):
+            if picked:
+                return [("  %s (%d)" % (SEND_LABEL, len(picked)), "1")]
+            return [("  " + SEND_LABEL + TXT["send_empty"], "2")]
+        t = ordered[i]
+        mark = str(picked.index(t["id"]) + 1) if t["id"] in picked else " "
+        head = "  [%s] %s %s%s " % (mark, PRIORITY_MARK.get(t["priority"], " "), t["id"][len(strip):].rjust(num_w),
+                                    "⛓" if t["waiting"] else " ")
+        pad = " " * len(head)
+        rows = textwrap.wrap(t["title"], max(MIN_TITLE, W - 1 - len(head))) or [""]
+        style = "1" if t["id"] in picked else ""
+        return [((head if k == 0 else pad) + r, style) for k, r in enumerate(rows)]
+
+    def draw():
+        nonlocal top, scroll, panel_key
+        try:
+            W, H = os.get_terminal_size(fd)
+        except OSError:
+            W, H = 80, 24
+        avail = max(LIST_MIN + PANEL_MIN, H - 4)             # bez paska, dwóch kresek i podpowiedzi
+        total = len(ordered) + 1                             # + wiersz „Wyślij"
+        blocks = [block(i, W) for i in range(total)]
+        # wysokość listy nie zależy od sortowania ani kursora (te same tytuły, ta sama szerokość), więc panel nie skacze
+        list_h = max(LIST_MIN, min(sum(len(b) for b in blocks), avail * LIST_SHARE // 100))
+        panel_h = max(PANEL_MIN, avail - list_h)
+        top = min(top, cur)
+        while top < cur and sum(len(b) for b in blocks[top:cur + 1]) > list_h:
+            top += 1
+        flat = []                                            # (indeks wiersza, tekst, styl)
+        for i in range(top, total):
+            flat += [(i, text, style) for text, style in blocks[i]]
+            if len(flat) >= list_h:
+                break
+        shown = flat[:list_h]
+        last = shown[-1][0] if shown else top
+
+        bar = " \x1b[1m%s\x1b[0m  " % tabmenu.clip(TXT["title"] + project, max(10, W // 3))
+        for i, m in enumerate(MODES):
+            cell = " %s " % MODE_NAMES[m]
+            bar += ("\x1b[1;30;46m%s\x1b[0m" if i == mode else "\x1b[2m%s\x1b[0m") % cell + " "
+        if query or typing:
+            bar += " \x1b[1m/ %s%s\x1b[0m" % (query, "▌" if typing else "")
+        buf = ["\x1b[H\x1b[2J", bar, "\r\n", "\x1b[2m" + "─" * W + "\x1b[0m\r\n"]
+        for i, text, style in shown:
+            st = style
+            if i == cur:
+                st = (st + ";7") if st else "7"
+            text = tabmenu.clip(text, W - 1).ljust(W - 1)
+            buf.append(("\x1b[%sm%s\x1b[0m" % (st, text) if st else text) + "\r\n")
+        buf.append("\x1b[%d;1H\x1b[2m%s\x1b[0m" % (3 + list_h, "─" * W))
+        # panel opisu
+        lines = send_lines(picked, by_id, W - 3) if cur == len(ordered) else detail_lines(ordered[cur], W - 3)
+        key = (cur, ordered[cur]["id"] if cur < len(ordered) else "")
+        if key != panel_key:
+            scroll, panel_key = 0, key
+        scroll = max(0, min(scroll, len(lines) - panel_h))
+        for k, (text, style) in enumerate(lines[scroll:scroll + panel_h]):
+            text = tabmenu.clip(text, W - 3)
+            buf.append("\x1b[%d;2H%s" % (4 + list_h + k, "\x1b[%sm%s\x1b[0m" % (style, text) if style else text))
+        if scroll > 0:
+            buf.append("\x1b[%d;%dH\x1b[2m▲\x1b[0m" % (4 + list_h, W - 1))
+        if scroll + panel_h < len(lines):
+            buf.append("\x1b[%d;%dH\x1b[2m▼\x1b[0m" % (3 + list_h + panel_h, W - 1))
+        more = ("▲" if top > 0 else "") + ("▼" if last < total - 1 or len(flat) > list_h else "")
+        count = "%d/%d %s" % (cur + 1, total, more)
+        if typing:
+            hint = TXT["h_typing"]
+        else:
+            hint = " · ".join([TXT["h_sort"], TXT["h_task"]] + ([TXT["h_scroll"]] if len(lines) > panel_h else [])
+                              + [TXT["h_mark"], TXT["h_search"], TXT["h_send"], "Esc" + (TXT["h_clears"] if query else "")])
+        buf.append("\x1b[%d;1H\x1b[2m%s\x1b[0m" % (H, tabmenu.clip(hint, W - len(count) - 3).ljust(W - len(count) - 3) + count))
+        out("".join(buf))
+
+    def resort():
+        nonlocal ordered, cur, top
+        keep = ordered[cur]["id"] if cur < len(ordered) else None
+        ordered = [t for t in sort_tasks(tasks, MODES[mode]) if matches(t)]
+        cur = next((i for i, t in enumerate(ordered) if t["id"] == keep), len(ordered) if keep is None else 0)
+        top = 0
+
+    result = False
+    try:
+        draw()
+        size = os.get_terminal_size(fd)
+        while result is False:
+            if not select.select([fd], [], [], 0.25)[0]:
+                try:
+                    if os.get_terminal_size(fd) != size:
+                        size = os.get_terminal_size(fd)
+                        draw()
+                except OSError:
+                    pass
+                continue
+            total = len(ordered) + 1
+            for e in read_events(fd, tabmenu):
+                if typing and e in ("esc", "clear"):                 # Esc czyści filtr i kończy pisanie (drugi Esc wychodzi)
+                    query, typing = "", False
+                    resort()
+                    continue
+                if typing and e == "bs":
+                    query = query[:-1]
+                    resort()
+                    continue
+                if typing and e.startswith("ch:"):
+                    query += e[3:]
+                    resort()
+                    continue
+                if typing and e in ("enter", "tabnext"):             # koniec pisania, filtr zostaje: Enter/Spacja zaznacza
+                    typing = False
+                    continue
+                if e == "ch:/":
+                    typing = True
+                    continue
+                if e == "ch:m":                                      # „przycisk na końcu": wiersz „▶ Wyślij" (jak End)
+                    cur = len(ordered)
+                    continue
+                if e == "esc" and query:                             # filtr bez pisania: Esc go zdejmuje
+                    query = ""
+                    resort()
+                    continue
+                if e in ("abort", "esc", "ch:q"):
+                    result = None
+                    break
+                if e in ("wheelup", "wheeldown", "ch:[", "ch:]"):
+                    scroll += -1 if e in ("wheelup", "ch:[") else 1      # draw() przycina do zakresu panelu
+                    continue
+                if e in ("tabnext", "right") or e in ("tabprev", "left"):
+                    mode = (mode + (1 if e in ("tabnext", "right") else -1)) % len(MODES)
+                    resort()
+                elif e in ("down", "ch:j"):
+                    cur = (cur + 1) % total
+                elif e in ("up", "ch:k"):
+                    cur = (cur - 1) % total
+                elif e == "home":
+                    cur = 0
+                elif e == "end":
+                    cur = total - 1
+                elif e == "ch:a":
+                    picked[:] = [] if len(picked) == len(tasks) else [t["id"] for t in ordered]
+                elif e in ("enter", "ch: "):
+                    if cur < len(ordered):
+                        tid = ordered[cur]["id"]
+                        picked.remove(tid) if tid in picked else picked.append(tid)
+                    elif picked and e == "enter":
+                        result = list(picked)
+                        break
+            if result is False:
+                draw()
+    finally:
+        restore()
+    return result
+
+
+def send(command):
+    """Tekst do panelu i Enter, jak w herdr-menu (krótka pauza, by TUI przyjęło tekst przed Enterem)."""
+    subprocess.run([HERDR, "pane", "send-text", PANE, command], stdout=subprocess.DEVNULL)
+    time.sleep(0.15)
+    subprocess.run([HERDR, "pane", "send-keys", PANE, "Enter"], stdout=subprocess.DEVNULL)
+
+
+def fail(msg):
+    print("herdr-zadania: " + msg, file=sys.stderr)
+    time.sleep(3)             # popup zamyka się z końcem procesu, więc daj przeczytać
+    return 1
+
+
+def main():
+    args = sys.argv[1:]
+    if yaml is None:
+        return fail(TXT["no_yaml"])
+    dry = "--sucho" in args
+    list_mode = None
+    if "--lista" in args:
+        i = args.index("--lista")
+        list_mode = args[i + 1] if i + 1 < len(args) and args[i + 1] in MODES else MODES[0]
+    rest = [a for a in args if not a.startswith("--") and a not in MODES]
+    start = rest[0] if rest else (pane_cwd() if PANE else None) or os.getcwd()
+    root = find_backlog(start)
+    if not root:
+        return fail(TXT["no_backlog"] % start)
+    tasks = load_tasks(root)
+    if list_mode:
+        for t in sort_tasks(tasks, list_mode):
+            print("\t".join([t["id"], t["priority"] or "-", t["created"], t["title"]]))
+        return 0
+    if not tasks:
+        return fail(TXT["no_tasks"] % root)
+
+    picked = run_menu(load_tabmenu(), os.path.basename(root), tasks)
+    if not picked:
+        return 0
+    command = task_prompt(picked)
+    if dry or not PANE:
+        print(command)
+        return 0
+    send(command)
+    return 0
+
+
+def task_prompt(picked):
+    """What goes to the agent: the first line of tasks-prompt.txt from the overlay ({tasks} = the numbers), else a plain sentence."""
+    text = TXT["prompt_tasks"]
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+        import konzoleto_sciezki
+        with open(konzoleto_sciezki.plik("tasks-prompt.txt"), encoding="utf-8") as f:
+            line = f.readline().strip()
+        if "{tasks}" in line:
+            text = line
+    except OSError:
+        pass
+    return text.replace("{tasks}", " ".join(picked))
+
+
+def _dziennik(nazwa):
+    """Wpis „zdarzenie” w dzienniku użycia (nauka w ściągawce pada, herdr-sciagawka); błąd nie przerywa akcji."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+        import konzoleto_sciezki
+        konzoleto_sciezki.dziennik("zdarzenie", nazwa, nazwa, "zdarzenie:" + nazwa)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+if __name__ == "__main__":
+    if "--lista" not in sys.argv[1:] and "--sucho" not in sys.argv[1:]:
+        _dziennik("zadania")
+    sys.exit(main())

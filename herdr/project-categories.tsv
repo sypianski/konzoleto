@@ -1,0 +1,5 @@
+# project-categories.tsv — directories (relative to $HOME) in which the project wizard (herdr-nowy-projekt) creates projects;
+# the first one is the default. Columns: directory[<TAB>existing]. "existing" = the directory is listed only when adding an
+# existing directory as a project, not for new ones. Your own list: ~/.config/konzoleto/project-categories.tsv (wins over this one).
+projects
+src	existing

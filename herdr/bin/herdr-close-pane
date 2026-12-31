@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Zamknij pane; jeśli layout był równy, wyrównaj po zamknięciu."""
+import json, os, socket, sys
+
+PANE_ID = sys.argv[1] if len(sys.argv) > 1 else None
+if not PANE_ID:
+    print("Użycie: herdr-close-pane <pane_id>", file=sys.stderr)
+    sys.exit(1)
+
+SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
+
+def call(method, params):
+    req = json.dumps({"id": "x", "method": method, "params": params}) + "\n"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(SOCK)
+        s.sendall(req.encode())
+        chunks = []
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            try:
+                return json.loads(b"".join(chunks))
+            except json.JSONDecodeError:
+                pass
+
+def count_leaves(node):
+    if node["type"] == "pane":
+        return 1
+    return count_leaves(node["first"]) + count_leaves(node["second"])
+
+def collect_splits(node, path, result):
+    if node["type"] != "split":
+        return
+    left = count_leaves(node["first"])
+    right = count_leaves(node["second"])
+    result.append((path[:], left / (left + right), node["ratio"]))
+    collect_splits(node["first"],  path + [False], result)
+    collect_splits(node["second"], path + [True],  result)
+
+def equalize(root):
+    splits = []
+    collect_splits(root, [], splits)
+    for path, expected_ratio, _ in splits:
+        call("layout.set_split_ratio", {"path": path, "ratio": expected_ratio})
+
+# Sprawdź równość przed zamknięciem
+resp = call("layout.export", {})
+root = resp["result"]["layout"]["root"]
+
+was_equal = False
+if root["type"] == "split" and count_leaves(root) >= 3:
+    splits = []
+    collect_splits(root, [], splits)
+    was_equal = all(abs(actual - expected) < 0.02 for _, expected, actual in splits)
+
+# Zamknij pane
+call("pane.close", {"pane_id": PANE_ID})
+
+# Wyrównaj jeśli były równe i zostały >= 2 pane'y
+if was_equal:
+    resp2 = call("layout.export", {})
+    root2 = resp2["result"]["layout"]["root"]
+    if root2["type"] == "split":
+        equalize(root2)

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# herdr-urzadzenie — dopasowuje układ wierszy sidebara spaces do urządzenia, z którego łączysz się z VPS.
+# Użycie: herdr-urzadzenie [mac|deck]   (bez argumentu urządzenie jest wykrywane)
+#
+# Wykrywanie: 1) zmienna LC_URZADZENIE wysłana przez ssh klienta (SetEnv w ~/.ssh/config; sshd ma
+# AcceptEnv LC_*), 2) zapas: adres źródłowy z SSH_CONNECTION, rozpoznawany po tabeli urzadzenia.tsv (adres<TAB>nazwa; przykład:
+# herdr/urzadzenia.przyklad.tsv; własną tabelę z prawdziwymi adresami trzymaj poza repo w ~/.config/konzoleto/urzadzenia.tsv albo pod
+# HERDR_URZADZENIA_TSV; brak tabeli = rozpoznaje tylko zmienna). Nieznane urządzenie = profil `ogolne` z tabeli profili, a gdy go tam
+# nie ma, nic się nie zmienia (config zostaje taki, jaki jest).
+# Profile żyją w herdr/profile-urzadzen.tsv w repo konzoleto (urządzenie<TAB>szerokość<TAB>rows<TAB>row_gap; własne wiersze: ~/.config/konzoleto/profile-urzadzen.tsv). Skrypt podmienia linie
+# `rows =` i `row_gap =` w sekcji [ui.sidebar.spaces] (czwarta kolumna opcjonalna: pusta = row_gap bez zmian) oraz trzy linie
+# sidebar_*width pliku config.toml, po czym robi reload-config. Piąta kolumna (opcjonalna) to `tlo` albo `reset`: ustawia
+# `active_row_bg` w [theme.custom.dark] i [theme.custom.light] (`tlo` = wypełnienie bieżącego wpisu kolorami poniżej, `reset` = bez
+# wypełnienia; pusta = bez zmian). Deck ma jedną linijkę ze swoim tokenem $wiersz, którego kolor `text` nie obejmuje, więc tam
+# bieżący workspace oznacza tło; Mac ma wpisy wielowierszowe i zostaje przy kolorze nazwy;
+# gdy profil już pasuje, nic nie zapisuje.
+# Orientacja (22 XI 2026): przy --auto skrypt czyta też rozmiar pty aktywnego klienta; okno pionowe (wiersze × 2 > kolumny) to wariant
+# `<urządzenie>:pion`. Profil tabeli zostaje ten sam, ale popupy menu pod B (herdr-menu bez argumentu, komendy, prompty, szukaj)
+# dostają `width = 82` (dwie wysokie kolumny na wysokim ekranie nie potrzebują 96% szerokości), a w poziomie wracają do "96%".
+# Zapis przez `cat >`, nie `mv`: ~/.config/herdr/config.toml to symlink do repo, a zamiana pliku zerwałaby go.
+set -euo pipefail
+
+cfg=${HERDR_CFG:-$HOME/.config/herdr/config.toml}
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+tabela=$(konzoleto_profile_tsv)  # HERDR_PROFILE_TSV → ~/.config/konzoleto/ → <repo>/private/ → herdr/profile-urzadzen.tsv (lib/sciezki.sh)
+adresy=$(konzoleto_urzadzenia_tsv)  # HERDR_URZADZENIA_TSV → ~/.config/konzoleto/urzadzenia.tsv → <repo>/private/ (the public repo ships only the example)
+
+# urządzenie z (LC_URZADZENIE, adres źródłowy SSH_CONNECTION); pusty wynik = nieznane
+nazwa_urzadzenia() {
+  if [ -n "$1" ]; then printf '%s' "$1"; return; fi
+  [ -f "$adresy" ] || return 0
+  awk -F'\t' -v a="${2%% *}" '!/^#/ && NF >= 2 && a != "" && $1 == a { print $2; exit }' "$adresy"
+}
+
+# --auto (timer herdr-urzadzenie.timer): urządzenie = klient herdr, w którego terminalu ostatnio coś wpisano
+# (najmniejszy idle = czas od ostatniego odczytu z pty, jak kolumna IDLE w `w`). Środowisko klienta niesie
+# LC_URZADZENIE / SSH_CONNECTION z logowania ssh. Brak klienta (odpięty herdr) = nic nie zmieniaj.
+wykryj_klienta() {
+  local pid tty idle best=999999999 wynik="" env now
+  now=$(date +%s)
+  for pid in $(pgrep -u "$(id -u)" -x herdr || true); do
+    case " $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in *" server"*) continue ;; esac
+    tty=$(readlink "/proc/$pid/fd/0" 2>/dev/null || true)
+    case "$tty" in /dev/pts/*) ;; *) continue ;; esac
+    env=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null || true)
+    idle=$(( now - $(stat -Lc %X "$tty" 2>/dev/null || echo 0) ))
+    if [ "$idle" -lt "$best" ]; then
+      best=$idle
+      wynik=$(nazwa_urzadzenia \
+        "$(printf '%s\n' "$env" | sed -n 's/^LC_URZADZENIE=//p' | head -1)" \
+        "$(printf '%s\n' "$env" | sed -n 's/^SSH_CONNECTION=//p' | head -1)")
+      [ -n "$wynik" ] || wynik=ogolne   # klient jest, ale to nieznane urządzenie
+      # orientacja okna klienta: rozmiar jego pty (komórka terminala jest ok. dwa razy wyższa niż szeroka)
+      if [ -n "$wynik" ] && read -r wier kol < <(stty -F "$tty" size 2>/dev/null) && [ "$((wier * 2))" -gt "$kol" ]; then
+        wynik="$wynik:pion"
+      fi
+    fi
+  done
+  printf '%s' "$wynik"
+}
+
+if [ "${1:-}" = "--auto" ]; then
+  dev=$(wykryj_klienta)
+  [ -n "$dev" ] || exit 0
+  orient=${dev#*:}; [ "$orient" = "$dev" ] && orient=""
+  klucz=$dev; dev=${dev%%:*}
+  # Przełączamy tylko przy zmianie urządzenia — inaczej timer cofałby szerokość ustawioną z pada
+  # (herdr-sidebar-krok), która ma obowiązywać do następnej zmiany urządzenia.
+  stan=${HERDR_URZADZENIE_STAN:-$HOME/.cache/herdr-urzadzenie.ostatnie}
+  [ "$(cat "$stan" 2>/dev/null || true)" = "$klucz" ] && exit 0
+else
+  dev=$(nazwa_urzadzenia "${1:-${LC_URZADZENIE:-}}" "${SSH_CONNECTION:-}")
+  [ -n "$dev" ] || dev=ogolne
+  orient=""; klucz=$dev
+fi
+[ -n "$dev" ] || exit 0
+# test: HERDR_ORIENT=pion wymusza orientację (bez klienta z oknem pionowym)
+if [ -n "${HERDR_ORIENT:-}" ]; then orient=$HERDR_ORIENT; klucz=$dev:$orient; fi
+# zapamiętaj urządzenie także przy logowaniu i ręcznym wywołaniu, żeby timer nie przełączał drugi raz
+stan=${HERDR_URZADZENIE_STAN:-$HOME/.cache/herdr-urzadzenie.ostatnie}
+mkdir -p "$(dirname "$stan")"
+printf '%s' "$klucz" > "$stan"
+
+profil=$(awk -F'\t' -v d="$dev" '!/^#/ && $1 == d { print $2 "\t" $3 "\t" $4 "\t" $5; exit }' "$tabela")
+[ -n "$profil" ] || exit 0
+# cut zamiast `read`: IFS=tab zjada puste pola (pusty row_gap)
+szer=$(printf '%s' "$profil" | cut -f1)
+wiersze=$(printf '%s' "$profil" | cut -f2)
+odstep=$(printf '%s' "$profil" | cut -f3)
+tlo=$(printf '%s' "$profil" | cut -f4)
+# kolory wypełnienia bieżącego wpisu (tokyo-night: bg_visual; tokyo-night-day: bg_visual)
+case "$tlo" in
+  tlo)   tlo_ciemny='#283457'; tlo_jasny='#b7c1e3' ;;
+  reset) tlo_ciemny='reset';   tlo_jasny='reset' ;;
+  *)     tlo_ciemny='';        tlo_jasny='' ;;
+esac
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+# szerokość: min = max = sidebar_width wyłącza auto-skalowanie (jak w herdr-sidebar-krok)
+NOWE="rows = $wiersze" SZER="$szer" ODSTEP="$odstep" TLO_C="$tlo_ciemny" TLO_J="$tlo_jasny" awk '
+  /^\[/ { w = ($0 == "[ui.sidebar.spaces]"); t = ($0 == "[theme.custom.dark]") ? "C" : (($0 == "[theme.custom.light]") ? "J" : "") }
+  t != "" && /^active_row_bg = / && ENVIRON["TLO_" t] != "" { print "active_row_bg = \"" ENVIRON["TLO_" t] "\""; next }
+  w && /^rows = / { print ENVIRON["NOWE"]; next }
+  w && /^row_gap = / && ENVIRON["ODSTEP"] != "" { print "row_gap = " ENVIRON["ODSTEP"]; next }
+  /^sidebar_(min_|max_)?width = / { sub(/=.*/, "= " ENVIRON["SZER"]) }
+  { print }' "$cfg" > "$tmp"
+
+# popupy menu pod B: pion = węższe okno (82 komórki, dwie kolumny), poziom = 96% (python3: bloki [[keys.command]] mają szerokość przed poleceniem)
+# pion: wysokość = tyle, ile zajmuje zawartość (puste miejsce pod menu znika, herdr wyśrodkowuje popup); poziom wraca do 92%
+MENU_WYS='"92%"'
+if [ "$orient" = "pion" ]; then
+  wys=$("$(dirname "$(readlink -f "$0")")/herdr-menu-siatka" --wysokosc 2>/dev/null || true)
+  case "$wys" in ''|*[!0-9]*) ;; *) MENU_WYS=$wys ;; esac
+fi
+export MENU_WYS
+MENU_SZER=$([ "$orient" = "pion" ] && echo 82 || echo '"96%"') python3 -I - "$tmp" <<'PY'
+import os, re, sys
+p = sys.argv[1]
+blocks = re.split(r"(?m)^(?=\[\[keys\.command\]\])", open(p, encoding="utf-8").read())
+cmd = re.compile(r'^command = "\$HOME/\.local/bin/herdr-menu( (komendy|prompty|szukaj))?"\s*$', re.M)
+for i, b in enumerate(blocks):
+    if b.startswith("[[keys.command]]") and 'type = "popup"' in b and cmd.search(b):
+        b = re.sub(r'(?m)^width = ("96%"|[0-9]+)\s*$', "width = " + os.environ["MENU_SZER"], b, count=1)
+        blocks[i] = re.sub(r'(?m)^height = ("92%"|[0-9]+)\s*$', "height = " + os.environ["MENU_WYS"], b, count=1)
+open(p, "w", encoding="utf-8").write("".join(blocks))
+PY
+
+# popupy kreatorów projektów (herdr-new-project, herdr-add-project): pion = stały prostokąt 78×40 komórek (procenty dawały ok. 78×77,
+# czyli okno za wysokie na formularz), poziom wraca do 64%×64%
+if [ "$orient" = "pion" ]; then KR_SZER=78 KR_WYS=40; else KR_SZER='"64%"' KR_WYS='"64%"'; fi
+KR_SZER=$KR_SZER KR_WYS=$KR_WYS python3 -I - "$tmp" <<'PY'
+import os, re, sys
+p = sys.argv[1]
+blocks = re.split(r"(?m)^(?=\[\[keys\.command\]\])", open(p, encoding="utf-8").read())
+cmd = re.compile(r'^command = "\$HOME/\.local/bin/herdr-(new|add)-project"\s*$', re.M)
+for i, b in enumerate(blocks):
+    if b.startswith("[[keys.command]]") and 'type = "popup"' in b and cmd.search(b):
+        b = re.sub(r'(?m)^width = ("[0-9]+%"|[0-9]+)\s*$', "width = " + os.environ["KR_SZER"], b, count=1)
+        blocks[i] = re.sub(r'(?m)^height = ("[0-9]+%"|[0-9]+)\s*$', "height = " + os.environ["KR_WYS"], b, count=1)
+open(p, "w", encoding="utf-8").write("".join(blocks))
+PY
+
+cmp -s "$tmp" "$cfg" && exit 0
+cat "$tmp" > "$cfg"
+herdr server reload-config >/dev/null 2>&1 || true
+"$HOME/.local/bin/herdr-ws-numbers" >/dev/null 2>&1 || true

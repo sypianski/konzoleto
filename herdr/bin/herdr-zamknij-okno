@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Zamknij okno (kartę herdr) z potwierdzeniem strzałkami + Enter — F6 = L5 na padzie (popup herdr).
+# Pad nie ma klawiszy y/n, więc potwierdzenie to wybór z listy (herdr-potwierdz), domyślnie „Nie”; B zamyka.
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
+PANE=${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+konzoleto_dziennik zdarzenie zamknij-okno zamknij-okno zdarzenie:zamknij-okno   # nauka w ściągawce pada (herdr-sciagawka)
+TAB=$("$HERDR" pane current --pane "$PANE" 2>/dev/null | jq -r '.result.pane.tab_id')
+[ -n "$TAB" ] && [ "$TAB" != null ] || exit 1
+"$HOME/.local/bin/herdr-potwierdz" --prompt close_window && "$HERDR" tab close "$TAB" >/dev/null
+exit 0

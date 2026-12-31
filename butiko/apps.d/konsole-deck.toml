@@ -1,0 +1,31 @@
+# Wpis Butiko dla konzoleto (ustawienia Konsole dla Decka i układ pada) z repo konzoleto. Nie kopiujesz go ręcznie: przepis (butiko/nakladka.sh → butiko/wpisy.sh)
+# wgrywa go przy każdej aktualizacji do ~/.config/butiko/apps.d/, gdzie zastępuje wpis o tym samym `id` z manifestu Butiko
+# i przeżywa samoaktualizację Butiko. Ten sam wpis jest w manifeście Butiko (apps.toml w repo butiko).
+# „Aktualizuj” pojawia się po pushu commita, który zmienia coś w `paths` (proba/ wykluczona; herdr/ to strona VPS).
+# W repo roboczym `repo` to adres SSH (potrzebny klucz Decka w koncie GitHub), a Butiko śledzi gałąź. Wydanie publiczne ma
+# tu adres https i `channel = "tags"`: podmienia je eksport.
+# `id` zostaje `konsole-deck` (pod nim leży stan Butiko); do 0.3.3 pozycja i skrót w Steamie nazywały się „Konsole”.
+# `launch` uruchamia skrót Steama „konzoleto”; gdy go nie ma, próbuje skrótu o dawnej nazwie („konsoleto”, „Konsole”) (przed restartem
+# Steama, który zmienia nazwę, albo gdy skrót dodano ręcznie), a na końcu sam program.
+# `uninstall` opens the uninstaller of konzoleto (Butiko: A in the technical details, Desktop Mode only). Only this entry has
+# it, because it removes all of konzoleto: Menuo, Salto and Rado too.
+[[app]]
+id = "konsole-deck"
+name = "konzoleto"
+blurb = "Terminal"
+blurb_en = "Terminal"
+desc = "Terminal na pełnym ekranie, do poleceń i napraw na Decku: bez pasków, z dużą czcionką i kolorami Tokyo Night, z układem przycisków pada. Instalacja zamyka otwarte okna Konsole; nowy układ pada zaczyna działać po ponownym uruchomieniu Steama, które dzieje się samo, gdy nic nie jest otwarte."
+desc_en = "A full-screen terminal for commands and repairs on the Deck: no bars, large type, the Tokyo Night colours and a gamepad layout. Installing closes open Konsole windows; a new gamepad layout starts working after Steam restarts, which happens by itself when nothing is open."
+color = "#bb9af7"
+kind = "cudze"
+source = "git"
+repo = "https://github.com/sypianski/konzoleto.git"
+branch = "master"
+channel = "tags"
+path = "~/src/konzoleto"
+paths = ["konsole-deck", "wspolne", "butiko", "art", ":(exclude)konsole-deck/steam-input/proba"]
+install = "@butiko/nakladka.sh"
+uninstall = "KONZOLETO_LANG=$BUTIKO_LANG bash ~/src/konzoleto/wspolne/uninstaller.sh --menu"
+launch = "bash ~/.config/butiko/recipes/uruchom.sh konzoleto bash ~/.config/butiko/recipes/uruchom.sh konsoleto bash ~/.config/butiko/recipes/uruchom.sh Konsole konsole --fullscreen"
+cover = "art/grid_p.png"
+icon = "art/icon.png"

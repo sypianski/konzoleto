@@ -1,0 +1,18 @@
+# The programs the installer offers next to konzoleto (wspolne/companions.sh). They are separate programs with their own
+# repositories and licences: this repo contains none of their files. The installer downloads the exact file below, after a
+# yes, and checks its SHA-256 before anything in it is used. Read with sed, not `source`: KEY=value, no spaces in values.
+#
+# A new version: change the version, download the new file, compute sha256sum, put it here. An empty checksum or
+# DO_UZUPELNIENIA = the program is not offered at all.
+#
+# Diktilo (dictation), GPL-3.0, https://github.com/sypianski/diktilo
+# diktilo-deck-0.2.58-x86_64.tar.gz (about 20 MB): checksum computed on 31 Dec 2026 from the file at the address below
+DIKTILO_VERSION=0.2.58
+DIKTILO_URL=https://github.com/sypianski/diktilo/releases/download/linux-v{VERSION}/diktilo-deck-{VERSION}-x86_64.tar.gz
+DIKTILO_SHA256=9ad7f09dc8212f0e4b84911a376b07bb6fdd262a1966994c91b50ba11ed9c085
+# Butiko (app store), PolyForm Noncommercial 1.0.0. The file is its installer, which downloads the newest Butiko and
+# checks it on its own, so a new Butiko needs no change here. 0.8.0 is the first public release; checksum computed on 31 Dec 2026
+# from the file at the address below.
+BUTIKO_VERSION=0.8.0
+BUTIKO_URL=https://github.com/sypianski/butiko-versioni/releases/download/v{VERSION}/install-public.sh
+BUTIKO_SHA256=27e33e291155a790013995c509bfc0327e828438bdcbc4ca4531cea38a3e2823

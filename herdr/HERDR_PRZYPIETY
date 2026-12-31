@@ -1,0 +1,13 @@
+# Przypięta wersja herdr dla `bash install.sh herdr-lokalnie` (TASK-13/14). Czyta ją wspolne/tryb.sh (grep, nie `source`).
+# herdr: https://github.com/herdrdev/herdr (licencja Apache-2.0). Instalator pobiera oficjalny plik wydania z GitHuba i przed
+# instalacją sprawdza jego sumę SHA256 z tego pliku; repo konzoleto binarki nie zawiera (nie redystrybuuje jej).
+#
+# Zmiana wersji: podmień WERSJA, policz sumy nowych plików (sha256sum) i wpisz je w SHA256_<arch>. Architektura bez wpisu
+# albo z wartością DO_UZUPELNIENIA = instalator odmawia (nie instaluje niczego niezweryfikowanego).
+# W URL: {WERSJA} = wersja, {ARCH} = wynik `uname -m` (x86_64 na Steam Decku).
+WERSJA=0.9.5
+URL=https://github.com/herdrdev/herdr/releases/download/v{WERSJA}/herdr-linux-{ARCH}
+# herdr-linux-x86_64 v0.9.5 (30285672 B): suma policzona 2 XII 2026 z pliku pobranego z adresu wyżej
+SHA256_x86_64=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d
+# herdr-linux-aarch64: v1 obejmuje tylko Steam Decka (x86_64); suma nieliczona
+SHA256_aarch64=DO_UZUPELNIENIA

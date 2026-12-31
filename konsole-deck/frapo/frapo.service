@@ -1,0 +1,12 @@
+[Unit]
+Description=frapo — stuknięcia View i ≡ bez przecieku w akordzie dyktowania (Konsole)
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/bin/frapo.py
+# vaporobloko ubija procesy spoza whitelisty, gdy blokada jest aktywna;
+# rzadki restart wystarczy, żeby demon wrócił po odblokowaniu
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Nowy katalog + repo git + projekt herdr-plus + workspace (prefix+g, menu herdr). Od 27 XI 2026 to formularz w herdr-nowy-projekt
+# (dawny skrypt fish z pytaniami jedno po drugim został zastąpiony formularzem).
+exec python3 "$(dirname "$(readlink -f "$0")")/herdr-nowy-projekt" "$@"

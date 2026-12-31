@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Konsole
+GenericName=Terminal
+Comment=Terminal na pełnym ekranie (profil Deck)
+Exec=konsole --fullscreen --hide-menubar --hide-tabbar --profile Deck
+Icon=utilities-terminal
+Terminal=false
+Categories=Qt;KDE;System;TerminalEmulator;
+StartupNotify=true
+StartupWMClass=konsole
+X-KDE-AuthorizeAction=shell_access
+X-KDE-Shortcuts=Ctrl+Alt+T

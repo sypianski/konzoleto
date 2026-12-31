@@ -1,0 +1,10 @@
+[Unit]
+Description=sunilo: check the time of day every 10 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

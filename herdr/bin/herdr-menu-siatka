@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Siatka menu pod B (herdr-menu): pierwsza kolumna = najczęstsze, dalej kafle kategorii z najczęstszymi i „więcej ▸”.
+
+Użycie: herdr-menu-siatka [LISTA.tsv [KATEGORIA]] [--tsv]   (--tsv: tylko wypisz wiersze dla herdr-tabmenu)
+Wypisuje akcję wybranej pozycji (ten sam kontrakt co herdr-tabmenu), pusto = wyjście bez wyboru.
+
+Układ (wybór z selektora „Menu pod B herdr”, 7 XI 2026): kolumna „najczęstsze" = FREQ_N pozycji o najwyższej frecency
+(bez pierwszego promptu, który ma stuknięcie Y); potem kafle kategorii w kolejności z menu.tsv: pogrubiony nagłówek
+„KATEGORIA · liczba", pod nim najwyżej TILE_N pozycji z punktami >= TILE_MIN (najczęstsze u góry) i wiersz „więcej ▸ N".
+Kafle są upakowane po kolei w kolumny po (wysokość okna − 5) wierszy. Enter na „więcej ▸" otwiera pełną listę kategorii
+(A–Z, bez wyróżnień), Esc wraca na ten wiersz. L1/R1 (`#! skok`) przeskakują od kategorii do kategorii. Ikony mają tylko
+pozycje (plik menu-ikony.tsv obok listy: akcja<TAB>ikona[<TAB>etykieta]), kategorie nie.
+
+Dane: pozycje z wierszy zakładek innych niż ukryte (`#! ukryte`) listy menu.tsv; frecency z dziennika
+~/.local/share/herdr-menu/usage.tsv (te same przedziały co w herdr-tabmenu; liczy się każdy wpis, którego akcja jest w menu).
+Dziennik pisze herdr-tabmenu z dyrektywą `#! dziennik-kategoria`: menu i grupa = kategoria, jak przy dawnych kolumnach.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402  (herdr/lib: gdzie leży menu.tsv)
+
+HOME = os.path.expanduser("~")
+TABMENU = os.path.join(os.path.dirname(os.path.realpath(__file__)), "herdr-tabmenu")
+LOG = os.path.join(os.environ.get("XDG_DATA_HOME", f"{HOME}/.local/share"), "herdr-menu", "usage.tsv")
+
+TXT = konzoleto_sciezki.Teksty({"najczestsze": ("NAJCZĘSTSZE · %d", "MOST USED · %d"), "wiecej": ("więcej ▸ %d", "more ▸ %d"),
+                                "pusta": ("Pusta lista: %s", "Empty list: %s")})
+FREQ_COL = "najczęstsze"
+FREQ_N = 12            # tyle pozycji w kolumnie najczęstszych
+TILE_MIN = 0.5         # od ilu punktów frecency pozycja trafia pod nagłówek swojej kategorii
+TILE_N = 8             # najwyżej tyle pozycji pod nagłówkiem kategorii
+WASKI_COLS = 2         # układ „waski": tyle wysokich kolumn
+TILE_EMPTY = 3         # kafel bez pozycji używanych pokazuje tyle pierwszych z pliku (zamiast samego nagłówka)
+WIDE_MIN = 150         # od tylu kolumn okna kafle są rozwinięte (układ „szeroki")
+NARROW_MAX = 70        # do tylu kolumn okna jedna kolumna (układ „waski")
+BUCKETS = ((3600, 1.0), (86400, 0.75), (259200, 0.5), (604800, 0.25))   # starsze: 0,1
+
+
+def norm(action):
+    return action[len("herdr:"):] if action.startswith("herdr:") else action
+
+
+def dw(s):
+    """Szerokość w komórkach terminala (kopia z herdr-tabmenu)."""
+    import unicodedata
+    if s.isascii():
+        return len(s)
+    n, last, join = 0, 0, False
+    for ch in s:
+        if ch == "️":
+            if last == 1:
+                n, last = n + 1, 2
+            continue
+        if ch == "‍":
+            join = True
+            continue
+        if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue
+        if join:
+            join, last = False, 0
+            continue
+        last = 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        n += last
+    return n
+
+
+def load_list(path):
+    """(kategorie w kolejności pliku, słownik kategoria -> [(etykieta, akcja)], pierwszy prompt Y)."""
+    hidden, cats, order = set(), {}, []
+    lines = open(path, encoding="utf-8").read().split("\n")
+    for line in lines:
+        if line.startswith("#! ukryte"):
+            hidden = set(line.split()[2:])
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        p = line.split("\t")
+        if len(p) < 3 or p[0] in hidden or p[2] == "-":
+            continue
+        action = p[3] if len(p) > 3 and p[3] else p[2]
+        if p[1] not in cats:
+            cats[p[1]] = []
+            order.append(p[1])
+        cats[p[1]].append((p[2], action))
+    first = cats["prompty"][0][1] if cats.get("prompty") else None
+    return order, cats, first
+
+
+def hidden_rows(path, known):
+    """Pozycje ukrytych zakładek (koło: prompty i komendy pod gałkami) do szukania z klawiatury: (etykieta, akcja, kategoria).
+    Etykieta w pliku to „glif/emoji podpis"; bez 4. pola akcją jest sam podpis. Pomija akcje, które już są w siatce."""
+    lines = open(path, encoding="utf-8").read().split("\n")
+    hidden = set()
+    for line in lines:
+        if line.startswith("#! ukryte"):
+            hidden = set(line.split()[2:])
+    out, seen = [], set(known)
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        p = line.split("\t")
+        if len(p) < 3 or p[0] not in hidden or p[2] == "-":
+            continue
+        glyph, _, podpis = p[2].partition(" ")
+        podpis = podpis or p[2]
+        emoji = glyph.split("/", 1)[1] if "/" in glyph else ""
+        action = p[3] if len(p) > 3 and p[3] else podpis
+        if norm(action) in seen:
+            continue
+        seen.add(norm(action))
+        out.append((("%s " % emoji if emoji and dw(emoji) == 2 else "") + podpis, action, "%s › %s" % (p[0], p[1])))
+    return out
+
+
+def load_icons(path):
+    """Akcja (bez prefiksu herdr:) -> ikona; ikony o szerokości innej niż 2 odpadają, żeby kolumny się nie rozjeżdżały."""
+    icons = {}
+    try:
+        for line in open(path, encoding="utf-8"):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 2 and p[0] and not line.startswith("#") and p[1].strip() and dw(p[1].strip()) == 2:
+                icons[norm(p[0])] = p[1].strip()
+    except OSError:
+        pass
+    return icons
+
+
+def scores():
+    now = time.time()
+    sc = {}
+    try:
+        with open(LOG, encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 7:
+                    continue
+                try:
+                    age = now - time.mktime(time.strptime(p[0], "%Y-%m-%dT%H:%M:%S"))
+                except ValueError:
+                    continue
+                k = norm(p[6])
+                sc[k] = sc.get(k, 0.0) + next((w for limit, w in BUCKETS if age < limit), 0.1)
+    except OSError:
+        pass
+    return sc
+
+
+def term_size():
+    """(szerokość, wysokość) okna menu w komórkach; 114×25, gdy nie ma terminala."""
+    try:
+        fd = os.open("/dev/tty", os.O_RDONLY)
+        try:
+            s = os.get_terminal_size(fd)
+            return s[0], s[1]
+        finally:
+            os.close(fd)
+    except OSError:
+        return 114, 25
+
+
+def term_body():
+    """Liczba wierszy kolumny (jak w herdr-tabmenu: wysokość okna − 5)."""
+    return max(1, term_size()[1] - 5)
+
+
+def layout_mode(width, height):
+    """Układ siatki (wybór z selektora „Menu pod B: trzy ekrany”, 22 XI 2026):
+    „dzis" = kolumna najczęstszych + kafle upakowane po wysokości okna (Steam Deck zawsze tak, niezależnie od szerokości);
+    „szeroki" = kafle rozwinięte, każda pozycja na wierzchu, bez „więcej ▸" (okno od WIDE_MIN kolumn);
+    „waski" = jedna kolumna na całą wysokość, dwie wysokie kolumny z wyrównaną wysokością, wszystkie pozycje na wierzchu, o ile się mieszczą (monitor pionowy: okno wyższe niż szersze fizycznie,
+    czyli wiersze × 2 > kolumny, bo komórka terminala jest ok. dwa razy wyższa niż szeroka; także okno do NARROW_MAX kolumn).
+    Urządzenie czyta się z pliku herdr-urzadzenie (mac/deck); HERDR_MENU_UKLAD=dzis|szeroki|waski wymusza układ (testy)."""
+    forced = os.environ.get("HERDR_MENU_UKLAD", "")
+    if forced in ("dzis", "szeroki", "waski"):
+        return forced
+    stan = os.environ.get("HERDR_URZADZENIE_STAN") or f"{HOME}/.cache/herdr-urzadzenie.ostatnie"
+    try:
+        if open(stan, encoding="utf-8").read().strip() == "deck":
+            return "dzis"
+    except OSError:
+        pass
+    if height * 2 > width or width <= NARROW_MAX:
+        return "waski"
+    if width >= WIDE_MIN:
+        return "szeroki"
+    return "dzis"
+
+
+def label_of(label, action, icons):
+    """Etykieta dla herdr-tabmenu: IKONA(3 komórki) \\x1f nazwa; pozycja bez ikony ma puste 3 komórki."""
+    return (icons[norm(action)] + " " if norm(action) in icons else "   ") + "\x1f" + label
+
+
+def tile_items(g, cats, sc, mode):
+    """Pozycje kafla kategorii g (w kolejności wyświetlania) i liczba pozycji ukrytych pod „więcej ▸".
+    Najpierw używane (punkty >= TILE_MIN, najwyżej TILE_N); kategoria bez używanych pokazuje TILE_EMPTY pierwszych z pliku;
+    w układzie „szeroki" wszystkie, wg częstości."""
+    items = sorted(cats[g], key=lambda it: -sc.get(norm(it[1]), 0))
+    if mode == "szeroki":
+        return items, 0
+    top = [it for it in items if sc.get(norm(it[1]), 0) >= TILE_MIN][:TILE_N]
+    if not top:
+        top = list(cats[g][:TILE_EMPTY])
+    return top, len(cats[g]) - len(top)
+
+
+def tile_block(g, cats, shown, hidden, icons):
+    block = [("\x03%s · %d" % (konzoleto_sciezki.kategoria(g).upper(), len(cats[g])), "-", g)]
+    block += [(label_of(lab, act, icons), act, g) for lab, act in shown]
+    if hidden:
+        block.append(("\x04" + TXT["wiecej"] % hidden, "@więcej:" + g, g))
+    return block
+
+
+def fill_height(order, cats, sc, icons, fn, body):
+    """Układ „waski": dopasowuje kafle do body wierszy (pionowe przewijanie jest niedopuszczalne, silnik dzieliłby kolumnę).
+    Za niskie okno: skraca najdłuższy kafel (zostają co najmniej 2 pozycje), potem listę najczęstszych (zostaje 3).
+    Wolne miejsce: dokłada pozycje do kafli w kolejności częstości, po jednej na kafel w kółko, ale nigdy wszystkie
+    (pod „więcej ▸" zostają co najmniej dwie). Zwraca (liczba najczęstszych, [(kategoria, pokazane, ukryte)])."""
+    shown, hidden, ranked = {}, {}, {}
+    for g in order:
+        shown[g], hidden[g] = tile_items(g, cats, sc, "dzis")
+        ranked[g] = [it for it in sorted(cats[g], key=lambda it: -sc.get(norm(it[1]), 0)) if it not in shown[g]]
+
+    def height():
+        return 1 + fn + sum(len(tile_block(g, cats, shown[g], hidden[g], icons)) + 1 for g in order)
+
+    while height() > body:
+        big = [g for g in order if len(shown[g]) > 2]
+        if big:
+            g = max(reversed(big), key=lambda k: len(shown[k]))
+            ranked[g].insert(0, shown[g].pop())
+            hidden[g] += 1
+        elif fn > 3:
+            fn -= 1
+        else:
+            break
+    grew = True
+    while grew:
+        grew = False
+        for g in order:
+            # ostatnia ukryta pozycja zastępuje wiersz „więcej ▸ 1" (ta sama wysokość), więc pokazuje się zawsze
+            if ranked[g] and (len(ranked[g]) == 1 or (height() < body)):
+                shown[g] = shown[g] + [ranked[g].pop(0)]
+                hidden[g] -= 1
+                grew = True
+    return fn, [(g, shown[g], hidden[g]) for g in order]
+
+
+def pack(blocks, body):
+    """Układa bloki (kafle) po kolei w kolumny po body wierszy, z jedną pustą przerwą między kaflami (jak w herdr-tabmenu)."""
+    cols = [[]]
+    for block in blocks:
+        if cols[-1] and len(cols[-1]) + 1 + len(block) > body:
+            cols.append([])
+        if cols[-1]:
+            cols[-1].append(("-", "-", ""))
+        cols[-1] += block
+    return cols
+
+
+def build_grid(order, cats, first, icons, sc, body, mode="dzis"):
+    """Wiersze (kolumna, etykieta, akcja, kategoria)."""
+    rows = []
+    pool = [(lab, act, g) for g in order for lab, act in cats[g] if act != first and sc.get(norm(act), 0) > 0]
+    pool.sort(key=lambda t: -sc[norm(t[1])])            # sort stabilny: remis zostaje w kolejności pliku
+    freq = pool[:FREQ_N]
+
+    if mode == "waski":
+        # dwie wysokie kolumny (22 XI 2026: „może jednak dwie kolumny, ale długie"): najczęstsze i kafle, każda kolumna do body wierszy,
+        # bez przewijania i bez dzielenia przez silnik; budżet wierszy maleje, aż kafle spakują się w dwie kolumny
+        for budget in range(WASKI_COLS * body, 0, -1):
+            fn, tiles_ = fill_height(order, cats, sc, icons, len(freq), budget)
+            blocks = [[("\x03" + TXT["najczestsze"] % fn, "-", FREQ_COL)] +
+                      [(label_of(lab, act, icons), act, g) for lab, act, g in freq[:fn]]]
+            blocks += [tile_block(g, cats, shown, hidden, icons) for g, shown, hidden in tiles_]
+            if len(pack(blocks, body)) <= WASKI_COLS:
+                break
+        # wyrównaj wysokość kolumn: najmniejsza wysokość, przy której kafle nadal mieszczą się w WASKI_COLS kolumnach
+        total = sum(len(bl) for bl in blocks) + len(blocks) - 1
+        for limit in range(max(len(bl) for bl in blocks), body + 1):
+            cols = pack(blocks, limit)
+            if len(cols) <= WASKI_COLS and limit * WASKI_COLS >= total:
+                break
+        else:
+            cols = pack(blocks, body)
+        for k, c in enumerate(cols):
+            rows += [("menu" if k == 0 else " " * k,) + r for r in c]
+        return rows
+
+    rows += [(FREQ_COL, label_of(lab, act, icons), act, g) for lab, act, g in freq]
+    tiles = pack([tile_block(g, cats, *tile_items(g, cats, sc, mode), icons) for g in order], body)
+    for k, t in enumerate(tiles):
+        rows += [(" " * (k + 1), lab, act, cat) for lab, act, cat in t]         # kolumny bez nagłówka: unikalne spacje
+    return rows
+
+
+def full_rows(g, cats, icons):
+    """Pełna lista kategorii g: alfabetycznie, bez wyróżnień."""
+    return [(f"{g} · a–z", label_of(lab, act, icons), act, g)
+            for lab, act in sorted(cats[g], key=lambda it: it[0].lower())]
+
+
+def pick(rows, directives, at=None, name="menu", szukaj=False):
+    with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False, encoding="utf-8") as f:
+        f.write("".join("#! %s\n" % d for d in directives))
+        f.write("\n".join("\t".join(r) for r in rows) + "\n")
+        path = f.name
+    try:
+        env = dict(os.environ)
+        if at:
+            env["HERDR_TABMENU_AT"] = at
+        if szukaj:
+            env["HERDR_TABMENU_SEARCH"] = "1"        # wpisany tekst filtruje wszystkie pozycje; litery nie są nawigacją vima
+        r = subprocess.run([sys.executable, TABMENU, path, "menu › ", name], stdout=subprocess.PIPE, text=True, env=env)
+    finally:
+        os.unlink(path)
+    return r.stdout.rstrip("\n")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    path = args[0] if args else konzoleto_sciezki.menu_list()
+    want = args[1].lower() if len(args) > 1 else ""
+    order, cats, first = load_list(path)
+    if not cats:
+        print(TXT["pusta"] % path, file=sys.stderr)
+        time.sleep(2)
+        return 1
+    icons = load_icons(konzoleto_sciezki.ikony_dla(path))
+    if "--wysokosc" in sys.argv:
+        # wysokość popupu (w komórkach) potrzebna układowi „waski" na całą zawartość: najwyższa kolumna + 5 wierszy ramki menu
+        # (nagłówek, linia, stopka) + 2 komórki ramki popupu. Używa tego herdr-urzadzenie przy ustawianiu height w config.toml.
+        wys = {}
+        for r in build_grid(order, cats, first, icons, scores(), 10000, "waski"):
+            wys[r[0]] = wys.get(r[0], 0) + 1
+        print(max(wys.values()) + 7)
+        return 0
+    width, height = term_size()
+    mode = layout_mode(width, height)
+    rows = build_grid(order, cats, first, icons, scores(), max(1, height - 5), mode)
+    if "--tsv" in sys.argv:
+        print("\n".join("\t".join(r) for r in rows))
+        return 0
+
+    szukaj = "--szukaj" in sys.argv     # tryb szukania od startu (litery to tekst); w zwykłym menu `/` włącza go w locie
+    # ukryta grupa \x01szukaj: wszystkie pozycje wszystkich kategorii (w siatce są tylko najczęstsze), kategoria w nawiasie z 4. pola;
+    # jest zawsze, bo `/` w dowolnym menu ma znaleźć także to, co siedzi pod „więcej ▸"
+    rows += [("\x01szukaj", label_of(lab, act, icons), act, g) for g in order for lab, act in cats[g]]
+    rows += [("\x01szukaj", lab, act, kat)                      # pozycje kół (prompty/komendy pod gałkami), których nie ma w siatce
+             for lab, act, kat in hidden_rows(path, {norm(act) for g in order for _, act in cats[g]})]
+
+    at = "@kat:" + want if want in {g.lower() for g in order} else None   # start na pierwszej pozycji wskazanej kategorii
+    while True:
+        action = pick(rows, ["skok", "bez-często", "dziennik-kategoria"], at, szukaj=szukaj)
+        if not action.startswith("@więcej:"):
+            break
+        at = action                                            # Esc w pełnej liście wraca na ten wiersz „więcej ▸"
+        action = pick(full_rows(action.split(":", 1)[1], cats, icons), ["bez-często", "dziennik-kategoria"], None, "menu-pelna")
+        if action:
+            break
+    print(action)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

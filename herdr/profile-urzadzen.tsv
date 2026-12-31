@@ -1,0 +1,7 @@
+# Profil herdr per urządzenie (herdr-urzadzenie). Format: urządzenie<TAB>szerokość sidebara<TAB>rows dla [ui.sidebar.spaces]<TAB>row_gap (puste wiersze między workspace'ami; pusta kolumna = bez zmian)<TAB>tło bieżącego wpisu (`tlo` = wypełnienie active_row_bg, `reset` = bez wypełnienia, pusta = bez zmian).
+# Nazwa urządzenia = wartość LC_URZADZENIE z ~/.ssh/config klienta (SetEnv). Zmiana działa przy następnym logowaniu z pty;
+# szerokość z pada (herdr-sidebar-krok) obowiązuje do następnego logowania, wtedy wraca wartość z tej tabeli.
+# mac: 21 kolumn, dwa wiersze (numer + ikona, nazwa) i pusty wiersz odstępu; bieżący wpis wyróżnia wypełnione tło obu wierszy (`tlo`, od 3 XII 2026; sam kolor nazwy na pionowym ekranie ginął) oraz kolor nazwy (theme.custom.text) i pogrubienie; bez kreski, odstęp nie jest wypełniany
+# deck: 27 kolumn, jedna linijka: status + ikona + nazwa w jednym tokenie $wiersz (herdr wstawia "·" między sąsiednimi tokenami), bez cyfr, bez pogrubienia (patrz CLAUDE.md: pogrubić tylko bieżący się nie da bez kropek; bieżący oznacza tło), bez kreski; bieżący workspace oznacza podświetlone tło całej linijki (`tlo`; token $wiersz nie dostaje koloru `text`)
+mac	21	[["state_icon", { token = "$tytul", fg = "#8b90a8" }], ["workspace"]]	1	tlo
+deck	27	[["state_icon", { token = "$wiersz", bold = false }]]	0	tlo
