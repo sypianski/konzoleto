@@ -108,6 +108,8 @@ W|python3|scalanie configu herdr przez install.sh host i skrypty pomocnicze w Py
 R|herdr|cały herdr/: bez herdr nic nie otworzy popupów (config herdr jest i tak zapisywany)|all of herdr/: without herdr nothing opens the popups (the herdr config is written anyway)|txt:zainstaluj herdr (patrz README, „Maszyna z herdr”)|txt:install herdr (see the README, "Machine with herdr")
 R|backlog|herdr-zadania (popup „Zadania z backlogu”) i herdr-nowy-projekt: bez Backlog.md tych dwóch popupów nie będzie|herdr-zadania (the "Backlog tasks" popup) and herdr-nowy-projekt: without Backlog.md these two popups will not exist|txt:npm i -g backlog.md
 R|claude|herdr-rozmowa, herdr-skok-odpowiedz, herdr-nomizilo, herdr-kopiilo i herdr-nowy-projekt: popupy czytające rozmowy Claude Code|herdr-rozmowa, herdr-skok-odpowiedz, herdr-nomizilo, herdr-kopiilo and herdr-nowy-projekt: popups that read Claude Code conversations|txt:zainstaluj Claude Code (claude.com/claude-code)|txt:install Claude Code (claude.com/claude-code)
+R|systemd-run|herdr-menu i herdr-wyslij: wklejanie z menu, klawisze wysyłane po jego zamknięciu, otwieranie linków i plików|herdr-menu and herdr-wyslij: pasting from the menu, keys sent after it closes, opening links and files|pkg:systemd
+R|xdotool|herdr-menu i herdr-wklej: wklejanie z menu i klawisze Konsole, gdy herdr działa na tym samym urządzeniu co Konsole|herdr-menu and herdr-wklej: pasting from the menu and Konsole keys when herdr runs on the same device as Konsole|pkg:xdotool
 R|gh|herdr-nowy-projekt: zakładanie repozytorium na GitHubie|herdr-nowy-projekt: creating a GitHub repository|pkg:github-cli
 EOF
     ;;
@@ -135,6 +137,14 @@ _zal_powloka() {
   printf '%s' "${p:-}"
 }
 
+# herdr_path — the herdr that konzoleto would start, empty when there is none. SteamOS has no ~/.local/bin in PATH, and
+# menuo-deck/start.sh and the herdr-* scripts look for it there by themselves, so looking only in PATH is a false alarm.
+herdr_path() {
+  command -v herdr 2>/dev/null && return 0
+  local f=${KONZOLETO_BIN:-$HOME/.local/bin}/herdr
+  [ ! -x "$f" ] || printf '%s\n' "$f"
+}
+
 # Wypełnia ZAL_W (wymagane) i ZAL_R (zalecane): wpisy „nazwa|cel|jak”.
 _zal_zbierz() {
   ZAL_W=() ZAL_R=()
@@ -143,6 +153,10 @@ _zal_zbierz() {
     [ -n "$cmd" ] || continue
     if [ "$KONZOLETO_JEZYK" = en ]; then cel=$cel_en; jak=${jak_en:-$jak}; fi
     command -v "$cmd" >/dev/null 2>&1 && continue
+    if [ "$cmd" = herdr ]; then
+      [ -z "${ZAL_HERDR_COMES:-}" ] || continue       # this very command is about to download it
+      [ -z "$(herdr_path)" ] || continue
+    fi
     if [ "$poziom" = W ]; then ZAL_W+=("$cmd|$cel|$(_zal_jak "$jak")"); else ZAL_R+=("$cmd|$cel|$(_zal_jak "$jak")"); fi
   done < <(_zal_spec "$1")
   if [ "$1" = host ] && command -v python3 >/dev/null 2>&1; then

@@ -1,7 +1,6 @@
 """Czysta logika ściągawki pada (herdr-sciagawka): tabela, nauka skrótów i podział na zakładki — bez terminala.
 
-Konstytucja UI Decka (repo steamdeck, wspolne/konstytucja-ui.md): §2b (PC-008) — bez przewijania, jedna grupa na zakładkę
-(L1/R1), pasek podstaw; §2c (PC-009) — licznik użyć (PROG = 5, maks. 99), stopnie 1–4, opanowane osobno, reset. Wygląd wybrał
+Zasady: bez przewijania, jedna grupa na zakładkę (L1/R1), pasek podstaw; licznik użyć (PROG = 5, maks. 99), stopnie 1–4, opanowane osobno, reset. Wygląd wybrał
 user z wariantów na ekranie (24–25 XI 2026; opis w herdr-sciagawka). Testy: tests/test_konzoleto.py, klasa Sciagawka.
 
 Liczniki nie są przechowywane: wylicza je `policz` z dziennika użycia menu (~/.local/share/herdr-menu/usage.tsv), w którym
@@ -13,6 +12,8 @@ import fnmatch
 import json
 import os
 import time
+
+import konzoleto_sciezki   # next to this file
 
 PROG = 5
 MAKS = 99
@@ -82,8 +83,7 @@ def przetlumacz(wiersze, tl):
 def kategorie_menu(menu_tsv):
     """Kategorie menu pod B (grupy zakładek nieukrytych menu.tsv): herdr-menu-siatka zapisuje wybór jako menu = grupa = kategoria."""
     ukryte, kat = set(), set()
-    with open(menu_tsv, encoding="utf-8") as f:
-        lines = f.read().split("\n")
+    lines = konzoleto_sciezki.menu_lines(menu_tsv)
     for line in lines:
         if line.startswith("#! ukryte"):
             ukryte = set(line.split()[2:])
@@ -96,22 +96,7 @@ def kategorie_menu(menu_tsv):
 
 def zdarzenia(usage_tsv):
     """[(czas_epoch, menu, grupa, urządzenie)] z dziennika użycia; wiersze bez czasu albo za krótkie odpadają."""
-    out = []
-    try:
-        f = open(usage_tsv, encoding="utf-8")
-    except OSError:
-        return out
-    with f:
-        for line in f:
-            p = line.rstrip("\n").split("\t")
-            if len(p) < 7:
-                continue
-            try:
-                t = time.mktime(time.strptime(p[0], "%Y-%m-%dT%H:%M:%S"))
-            except ValueError:
-                continue
-            out.append((t, p[1], p[2], p[7] if len(p) > 7 else ""))
-    return out
+    return [(t, p[1], p[2], p[7] if len(p) > 7 else "") for t, p in konzoleto_sciezki.usage_rows(usage_tsv)]
 
 
 def pasuje(wzorzec, menu, grupa, kategorie=()):

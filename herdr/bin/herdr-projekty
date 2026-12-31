@@ -76,10 +76,10 @@ def load_projects():
                 d = tomllib.load(f)
         except (OSError, tomllib.TOMLDecodeError):
             continue
-        name = str(d.get("name", "")).strip()
+        name = konzoleto_sciezki.clean(str(d.get("name", ""))).strip()
         if name:
-            projects.append((name, str(d.get("group", "")).strip() or NO_GROUP,
-                             str(d.get("working_dir", "")).strip().replace("~", HOME, 1)))
+            projects.append((name, konzoleto_sciezki.clean(str(d.get("group", ""))).strip() or NO_GROUP,
+                             os.path.expanduser(str(d.get("working_dir", "")).strip())))
     return projects
 
 
@@ -333,4 +333,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

@@ -12,7 +12,8 @@
 #       newer directory wins on the rest (the other version stays in the backup).
 #   ~/src/konsoleto (the clone), only when this very clone is the one running and ~/src/konzoleto does not exist
 #   the lists of installed files in ~/.local/state/steamdeck/*/ (wspolne/kopia.sh): the same paths, new name
-#   the service konsoleto-uklad and the menu item: switched off and removed; the installer adds the new ones
+#   the service konsoleto-uklad and the menu item: replaced by the ones under the new name at once (_mig_units_new): the
+#       installer that runs may be one of another component, which knows nothing about them
 #   the marked blocks in the herdr config and in ~/.ssh/config (wspolne/migrate_blocks.py; copy: *.bak-konzoleto)
 #
 # In the place of each moved directory (except the fonts) stays a symbolic link with the old name: components that have
@@ -46,6 +47,22 @@ _mig_real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
 _mig_linked() { printf '%s\n' "$(_mig_config)/konsoleto" "$(_mig_data)/konsoleto" "$(_mig_state)/konsoleto"; }
 _mig_fonts()  { printf '%s' "$HOME/.local/share/fonts/konsoleto"; }
 _mig_units()  { printf '%s\n' "$HOME/.config/systemd/user/konsoleto-uklad.service" "$HOME/.local/share/applications/konsoleto-uninstall.desktop"; }
+# _mig_units_new REPO ENABLED ACTIVE MENU — what the removed unit and menu item did goes on under the new name (1 = there was one)
+_mig_units_new() {
+  local repo=$1 unit=$HOME/.config/systemd/user/konzoleto-uklad.service pending=$(_mig_state)/steamdeck/uninstall-pending had=0
+  if [ -f "$(_mig_state)/steamdeck/konsole-deck/pliki" ] && [ "$2" != none ]; then
+    ( KOMPONENT=konsole-deck; . "$repo/wspolne/kopia.sh"; wstaw 644 "$repo/konsole-deck/steam-input/konzoleto-uklad.service" "$unit" )
+    _mig_systemctl daemon-reload || true
+    [ "$2" != 1 ] || _mig_systemctl enable konzoleto-uklad.service || true
+    [ "$3" != 1 ] || _mig_systemctl start --no-block konzoleto-uklad.service || true
+  fi
+  if [ "$4" = 1 ]; then
+    [ ! -f "$pending" ] || had=1
+    ( . "$repo/wspolne/uninstall_entry.sh"; uninstall_entry_install "$(cd "$repo" && pwd -P)" )
+    [ "$had" = 0 ] || touch "$pending"        # Steam's files are still to be cleaned up
+  fi
+}
+_mig_systemctl() { XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user "$@" >/dev/null 2>&1; }
 _mig_new()    { printf '%s/konzoleto%s' "${1%/*}" "${1##*/konsoleto}"; }     # …/konsoleto[suffix] → …/konzoleto[suffix]
 
 _mig_lists_old() { grep -lE '/konsoleto(/|-uklad\.service$|-uninstall\.desktop$)' "$(_mig_state)"/steamdeck/*/pliki "$(_mig_state)"/steamdeck/*/installed.sha256 2>/dev/null; }
@@ -131,7 +148,7 @@ _mig_ssh_scope() {
 # when there is no backup or the settings could not be moved: status 1, so that the installer stops instead of going on
 # as if the user had no settings (and no recorded refusals: consents).
 migrate_run() {
-  local repo=$1 d new backup host rc=0
+  local repo=$1 d new backup host rc=0 enabled=none active=0 menu=0
   migrate_needed "$repo" || { _mig_ssh_scope; return 0; }
   backup=$(_mig_state)/konzoleto/before-rename
   printf "$MIG_T_START\n" "$(_mig_tilde "$backup")"
@@ -140,8 +157,12 @@ migrate_run() {
   # the old unit first: its copy of the scripts must not restart Steam in the middle of the move
   d=$HOME/.config/systemd/user/konsoleto-uklad.service
   if [ -e "$d" ] || [ -L "$d" ]; then
-    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user disable --now konsoleto-uklad.service >/dev/null 2>&1 || true
+    enabled=0
+    if _mig_systemctl is-enabled konsoleto-uklad.service; then enabled=1; fi
+    if _mig_systemctl is-active konsoleto-uklad.service; then active=1; fi
+    _mig_systemctl disable --now konsoleto-uklad.service || true
   fi
+  if [ -e "$HOME/.local/share/applications/konsoleto-uninstall.desktop" ]; then menu=1; fi
   while IFS= read -r d; do rm -f "$d"; done < <(_mig_units)
   _mig_lists
 
@@ -176,9 +197,10 @@ migrate_run() {
   # the clone last: this script runs from it, and an open file or the current directory survive a rename
   d=$HOME/src/konsoleto; new=$HOME/src/konzoleto
   if _mig_real_dir "$d" && [ "$(readlink -f "$d")" = "$(readlink -f "$repo")" ] && [ ! -e "$new" ] && [ ! -L "$new" ]; then
-    if mv "$d" "$new" && ln -s konzoleto "$d"; then printf "$MIG_T_MOVED\n" "$(_mig_tilde "$d")" "$(_mig_tilde "$new")"
+    if mv "$d" "$new" && ln -s konzoleto "$d"; then repo=$new; printf "$MIG_T_MOVED\n" "$(_mig_tilde "$d")" "$(_mig_tilde "$new")"
     else printf "$MIG_T_SKIPPED\n" "$(_mig_tilde "$d")" >&2; fi
   fi
+  _mig_units_new "$repo" "$enabled" "$active" "$menu" || true
 }
 
 # migrate_remove_links — on uninstalling: the links left under the old name (only links, and only ours)

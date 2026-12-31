@@ -99,7 +99,7 @@ USER=${USER:-$(id -un)}
 # --- 0. sprawdzenia przed jakąkolwiek zmianą ----------------------------------------------------------------------
 zal_sprawdz konsole-deck || exit 1
 
-# wersja Konsole, pod którą są kopie kxmlgui/*.rc (plik KONSOLE_WERSJA); porównujemy X.Y (wydania łatkowe nie zmieniają UI)
+. ../wspolne/konsole_version.sh   # konsole_version_known: is this Konsole one of those the kxmlgui/*.rc copies are made for
 wersja_konsole() {
   local v
   v=$(QT_QPA_PLATFORM=offscreen timeout 10 konsole --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1) || true
@@ -107,12 +107,11 @@ wersja_konsole() {
   printf '%s' "$v"
 }
 KXMLGUI_OK=1
-bazowa=$(head -1 kxmlgui/KONSOLE_WERSJA 2>/dev/null || true)
 biezaca=$(wersja_konsole)
 if [ -z "$biezaca" ]; then
   warn "$KD_T_KXMLGUI_NIEZNANA"; KXMLGUI_OK=0
-elif [ "$(cut -d. -f1,2 <<<"$biezaca")" != "$(cut -d. -f1,2 <<<"${bazowa:-?}")" ]; then
-  warn "$(printf "$KD_T_KXMLGUI_INNA" "$biezaca" "${bazowa:-?}")"; KXMLGUI_OK=0
+elif ! konsole_version_known "$biezaca" kxmlgui/KONSOLE_WERSJA; then
+  warn "$(printf "$KD_T_KXMLGUI_INNA" "$biezaca" "$(konsole_versions kxmlgui/KONSOLE_WERSJA)")"; KXMLGUI_OK=0
 fi
 
 # czy to polecenie działa w terminalu Konsole (env: Konsole ustawia KONSOLE_VERSION/KONSOLE_DBUS_SERVICE; albo przodek
@@ -133,6 +132,7 @@ Z_KONSOLE=0; z_konsole && Z_KONSOLE=1
 
 # Pliki lądują przez wstaw: cudze konsoleui.rc / .desktop dostają kopię, uninstall.sh je przywraca
 KOMPONENT=konsole-deck; . ../wspolne/kopia.sh
+. ../wspolne/konsolerc.sh            # konsolerc_save: the previous values come back on uninstalling
 
 # --- obsługa błędu w połowie: co zrobione i jak cofnąć ---------------------------------------------------------------
 zgoda_new_install
@@ -177,6 +177,7 @@ czc_zapewnij || CZCIONKA_OK=0
 
 # --- 2. konsolerc — dopisywane kluczami, reszta configu zostaje -------------------------------------------------------
 krok "$KD_T_K_KONSOLERC"
+konsolerc_save
 kw() { kwriteconfig6 --file konsolerc "$@"; }
 kw --group "Desktop Entry" --key DefaultProfile Deck.profile
 kw --group KonsoleWindow  --key ShowMenuBarByDefault false

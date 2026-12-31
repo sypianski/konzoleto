@@ -37,6 +37,8 @@ NAK_E_KROK3='== 3/%s Pad button layout =='
 NAK_E_PRZENOSZE='Moving %s to konzoleto too'
 NAK_E_KONIEC='konzoleto and Menuo now update from the konzoleto repo.'
 NAK_E_KONIEC_DEMON='%s now updates from the konzoleto repo.'
+NAK_T_FIRST='Pierwsza instalacja jeszcze nie jest skończona: układ przycisków pada, skrót w Steamie albo czcionka czekają na Twoje odpowiedzi. W trybie pulpitu otwórz Konsole i uruchom: bash %s/install.sh deck'
+NAK_E_FIRST='The first installation is not finished yet: the gamepad layout, the Steam shortcut or the font wait for your answers. In Desktop Mode open Konsole and run: bash %s/install.sh deck'
 jezyk_wybierz NAK
 
 # component directory and dependency profile of the entry; a pad daemon needs only its own programs
@@ -101,4 +103,15 @@ elif [ -n "${KONZOLETO_Z_STEAMDECK:-}" ]; then
     fi
   done
   echo "$NAK_T_KONIEC"
+fi
+
+# Butiko has no terminal, so the installer could not ask for the consents. Until the user has answered (yes or no), the
+# last lines of the log say what to do; nothing is assumed here.
+if [ "$ID" = konsole-deck ]; then
+  . "$HERE/wspolne/zgoda.sh"
+  for key in $ZGODA_KLUCZE; do
+    [ "$(zgoda_stan "$key")" = brak ] || continue
+    printf "\n$NAK_T_FIRST\n" "$HERE"
+    break
+  done
 fi

@@ -10,7 +10,7 @@ SRC="$(cd "$(dirname "$0")" && pwd)"
 LOG=${KONZOLETO_APPLY_LOG:-/tmp/konsole-apply.log}
 exec >>"$LOG" 2>&1
 echo "== $(date -Is) start"
-STEAM="$HOME/.local/share/Steam"
+STEAM=${KONZOLETO_STEAM_DIR:-$HOME/.local/share/Steam}
 CZEKAJ=${KONZOLETO_STEAM_CZEKAJ:-90}   # s na wyjście Steama po -shutdown (zwykle 5–15 s)
 INCOMPLETE=0   # a step below failed: the exit status is 3 (uklad.sh reports it and does not repeat the restart by itself)
 POWROT=${KONZOLETO_STEAM_POWROT:-40}   # s na samoczynny powrót Steama w trybie gry
@@ -22,12 +22,14 @@ czekaj_na_wyjscie() {   # $1 = PID, $2 = dziesiąte części sekundy; kod 0, gdy
 }
 
 # Gaming Mode zwykle sam podnosi Steama; jeśli po $POWROT s go nie ma — powrót do sesji
-# (from Desktop Mode: Steam is started again there; the desktop session, with whatever is open in it, stays)
+# (without gamescope this is some desktop, not only Plasma: Steam is started again there if it was running, and the session,
+# with whatever is open in it, stays)
 DESKTOP=0
-if ! pgrep -x 'gamescope(-wl)?' >/dev/null 2>&1 && pgrep -x 'plasmashell|kwin_x11|kwin_wayland' >/dev/null 2>&1; then DESKTOP=1; fi
+if ! pgrep -x 'gamescope(-wl)?' >/dev/null 2>&1; then DESKTOP=1; fi
 przywroc_steama() {
     local i
     if [ "$DESKTOP" = 1 ]; then
+        [ -n "$PID" ] || return 0
         pgrep -x steam >/dev/null && return 0
         echo "tryb pulpitu: uruchamiam Steama ponownie, bez zmiany trybu"
         systemd-run --user --quiet --collect steam -silent >/dev/null 2>&1 || setsid -f steam -silent </dev/null >/dev/null 2>&1

@@ -53,6 +53,12 @@ APPS = {"konsole": (True, RATE_MAX)}
 GAMMA = 1.5                    # >1: więcej precyzji przy lekkim wychyleniu
 MAX_BURST = 4                  # ząbków w jednym wywołaniu xdotool (obrona przed zaległością po zacięciu)
 FOCUS_EVERY = 0.5              # s; jak często sprawdzamy, co jest na wierzchu
+FOREIGN_EVERY = 2.0            # s; to samo, gdy na wierzchu była aplikacja spoza naszych (gra)
+SILENT = 0.2                   # s without a report of the Deck after which a tilted stick and a held R2 no longer count
+REST = 0.025                   # s of sleep between reads while nothing is held or a game is on top; the Deck sends 250 reports/s
+                               # and hidraw keeps 64 of them (0.25 s), so nothing is lost and the processor may sleep
+CRASH_PAUSE = 2.0              # s before the loop starts again after an unexpected error (doubled up to 30)
+DEBUG = bool(os.environ.get("RADO_DEBUG"))   # log every release of R2 (to tune TAP_MAX)
 RETRY = 2.0                    # s; ponowne szukanie pada
 TAP_MAX = 0.25                 # s; R2 puszczony szybciej niż tyle (i bez gałki) to stuknięcie = skok do agenta
 TAP_KEY = "ctrl+alt+l"         # herdr: herdr-focus-top-agent (herdr/config-pad.toml w repo konzoleto); "" = bez skoku
@@ -142,6 +148,10 @@ class Stick:
     def __init__(self):
         self.center, self.active, self.hits = 0.0, False, 0
 
+    def release(self):
+        """As if the stick had been let go; the learned rest position stays."""
+        self.active, self.hits = False, 0
+
     def update(self, y):
         d = y - self.center
         a = abs(d)
@@ -193,7 +203,7 @@ class Tap:
             self.used = self.used or bool(stick)
             return False
         tap = self.since is not None and not self.used and now - self.since < TAP_MAX
-        if self.since is not None:
+        if DEBUG and self.since is not None:
             log(f"R2 puszczony po {now - self.since:.2f} s, gałka {'tak' if self.used else 'nie'} -> {'stuknięcie' if tap else 'nic'}")
         self.since = None
         return tap
@@ -302,11 +312,9 @@ def app_rule(cls):
     return next((rule for name, rule in APPS.items() if cls.startswith(name)), None)
 
 
-def top_rule():
-    try:
-        return app_rule(xdotool("getwindowfocus", "getwindowclassname"))
-    except (OSError, subprocess.SubprocessError):
-        return None
+def window_class():
+    """Class of the focused window, in lower case."""
+    return xdotool("getwindowfocus", "getwindowclassname").strip().lower()
 
 
 def open_deck():
@@ -325,86 +333,152 @@ def open_deck():
 
 
 def send_tap():
-    """Skok do agenta: Ctrl+Alt+L, ale tylko gdy na wierzchu jest Konsole."""
+    """Skok do agenta: Ctrl+Alt+L, ale tylko gdy na wierzchu jest Konsole. Returns the class of the window on top."""
     if not TAP_KEY:
-        return
+        return ""
+    cls = ""
     try:
-        cls = xdotool("getwindowfocus", "getwindowclassname").strip().lower()
-        log(f"skok: okno {cls!r}")
+        cls = window_class()
         if cls.startswith(TAP_APP):
+            log(f"skok: okno {cls!r}")
             xdotool("key", TAP_KEY)
     except (OSError, subprocess.SubprocessError) as e:
         log("xdotool:", e)
+    return cls
+
+
+class Focus:
+    """Which app is on top, asked only when an input needs the answer. "Not one of ours" is remembered longer, so a game in
+    which R2 and the stick are in use all the time costs one xdotool per FOREIGN_EVERY, and no lines in the log."""
+
+    def __init__(self):
+        self.cls, self.at = None, float("-inf")
+
+    def ours(self):
+        return bool(self.cls) and (app_rule(self.cls) is not None or bool(TAP_KEY) and self.cls.startswith(TAP_APP))
+
+    def foreign(self, now):
+        """The last answer is still fresh and it is not an app of ours."""
+        return self.cls is not None and not self.ours() and now - self.at < FOREIGN_EVERY
+
+    def rule(self, now):
+        """app_rule of the app on top."""
+        if now - self.at >= (FOCUS_EVERY if self.ours() else FOREIGN_EVERY):
+            try:
+                self.cls = window_class()
+            except (OSError, subprocess.SubprocessError):
+                self.cls = ""
+            self.at = time.monotonic()
+        return app_rule(self.cls or "")
+
+    def tap(self, now):
+        """A tap of R2: the key goes out after a fresh look at the window, except in an app known not to be ours."""
+        if not self.foreign(now):
+            self.cls, self.at = send_tap(), time.monotonic()
+
+
+def wheel_possible(v, r2):
+    """May this tilt scroll in any app of ours? (By default only with R2: walking in a game asks about nothing.)"""
+    return bool(v) and (r2 or any(not needs_r2 for needs_r2, _ in APPS.values()))
 
 
 def serve():
+    """The daemon's loop; an error in it closes the pads and goes to run_forever()."""
     fd, stick, v, sc = None, Stick(), 0.0, Scroller()
-    r2, tap = False, Tap()
-    top, top_at = None, 0.0
-    ext, ext_at = {}, 0.0                               # ścieżka evdev → ExtPad
-    while True:
-        if time.monotonic() - ext_at >= EXT_SCAN:       # pady podłączane w trakcie pracy
-            ext_at = time.monotonic()
-            for path in ext_pad_paths():
-                if path not in ext and (pad := open_ext(path)):
-                    ext[path] = pad
-                    log("pad zewnętrzny:", path)
-        if fd is None:
-            fd = open_deck()
+    r2, tap, focus = False, Tap(), Focus()
+    heard = 0.0                                             # when the last report of the Deck came
+    ext, ext_at = {}, float("-inf")                         # ścieżka evdev → ExtPad
+    try:
+        while True:
+            now = time.monotonic()
+            if now - ext_at >= EXT_SCAN:                    # pady podłączane w trakcie pracy
+                ext_at = now
+                for path in ext_pad_paths():
+                    if path not in ext and (pad := open_ext(path)):
+                        ext[path] = pad
+                        log("pad zewnętrzny:", path)
             if fd is None:
-                time.sleep(RETRY)
-                continue
-            log("pad: kontroler Decka")
-        timeout = 0.02 if sc.dir else RETRY             # w ruchu budzimy się też bez raportu, bo ząbki idą z zegara
-        ready = select.select([fd] + [p.fd for p in ext.values()], [], [], timeout)[0]
-        for path, pad in list(ext.items()):
-            if pad.fd not in ready:
-                continue
-            try:
-                data = os.read(pad.fd, EVENT.size * 64)
-            except BlockingIOError:
-                continue
-            except OSError:
-                log("pad zewnętrzny odłączony:", path)
-                os.close(pad.fd)
-                del ext[path]
-                continue
-            if pad.feed(data, time.monotonic()):
-                send_tap()
-        if fd in ready:
-            chunks = []
-            try:
-                for _ in range(2048):                   # ok. 250 raportów/s, hidraw oddaje jeden na read()
-                    chunks.append(os.read(fd, 64))
-            except BlockingIOError:
-                pass
-            except OSError:
-                log("pad odłączony: kontroler Decka")
-                os.close(fd)
-                fd, stick, v, sc, r2, tap = None, Stick(), 0.0, Scroller(), False, Tap()
-                continue
-            for y, trigger in stick_states(b"".join(chunks)):
-                v = stick.update(y)
-                r2 = r2_held(r2, trigger)
-                if tap.update(time.monotonic(), r2, v):
-                    send_tap()
-        now = time.monotonic()
-        if v and now - top_at >= FOCUS_EVERY:
-            top, top_at = top_rule(), now
-        if top:
-            sc.rate_max = top[1]
-        d, n = sc.step(now, v if top and (r2 or not top[0]) else 0.0)
-        if n:
-            try:
-                xdotool("click", "--repeat", str(n), "--delay", "0", "4" if d > 0 else "5")
-            except (OSError, subprocess.SubprocessError) as e:
-                log("xdotool:", e)
-                time.sleep(RETRY)
+                fd = open_deck()
+                if fd is None:
+                    time.sleep(RETRY)
+                    continue
+                log("pad: kontroler Decka")
+                heard = time.monotonic()
+            # the stick just past the dead zone (hits) needs the next reports as they come, too
+            if not (v or r2 or stick.hits) or focus.foreign(now):
+                time.sleep(REST)
+            timeout = 0.02 if sc.dir else SILENT if v or r2 else RETRY   # w ruchu budzimy się też bez raportu, bo ząbki idą z zegara
+            ready = select.select([fd] + [p.fd for p in ext.values()], [], [], timeout)[0]
+            for path, pad in list(ext.items()):
+                if pad.fd not in ready:
+                    continue
+                try:
+                    data = os.read(pad.fd, EVENT.size * 64)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    log("pad zewnętrzny odłączony:", path)
+                    os.close(pad.fd)
+                    del ext[path]
+                    continue
+                if pad.feed(data, time.monotonic()):
+                    focus.tap(time.monotonic())
+            if fd in ready:
+                chunks = []
+                try:
+                    for _ in range(2048):                   # ok. 250 raportów/s, hidraw oddaje jeden na read()
+                        chunks.append(os.read(fd, 64))
+                except BlockingIOError:
+                    pass
+                except OSError:
+                    log("pad odłączony: kontroler Decka")
+                    os.close(fd)
+                    fd, stick, v, sc, r2, tap = None, Stick(), 0.0, Scroller(), False, Tap()
+                    continue
+                for y, trigger in stick_states(b"".join(chunks)):
+                    heard = time.monotonic()
+                    v = stick.update(y)
+                    r2 = r2_held(r2, trigger)
+                    if tap.update(time.monotonic(), r2, v):
+                        focus.tap(time.monotonic())
+            now = time.monotonic()
+            if (v or r2) and now - heard > SILENT:          # the pad went quiet without an error: nothing is held any more
+                v, r2, tap = 0.0, False, Tap()
+                stick.release()
+            top = focus.rule(now) if wheel_possible(v, r2) else None
+            if top:
+                sc.rate_max = top[1]
+            d, n = sc.step(now, v if top and (r2 or not top[0]) else 0.0)
+            if n:
+                try:
+                    xdotool("click", "--repeat", str(n), "--delay", "0", "4" if d > 0 else "5")
+                except (OSError, subprocess.SubprocessError) as e:
+                    log("xdotool:", e)
+                    time.sleep(RETRY)
+    finally:
+        for f in [fd] + [p.fd for p in ext.values()]:
+            if f is not None:
+                os.close(f)
+
+
+def run_forever():
+    """An unexpected error costs a pause of a few seconds, not the 30 s systemd waits before it starts the daemon again."""
+    pause = CRASH_PAUSE
+    while True:
+        started = time.monotonic()
+        try:
+            serve()
+        except Exception as e:  # noqa: BLE001
+            if time.monotonic() - started > 60:
+                pause = CRASH_PAUSE
+            log(f"error: {type(e).__name__}: {e}; starting again in {pause:.0f} s")
+            time.sleep(pause)
+            pause = min(pause * 2, 30.0)
 
 
 if __name__ == "__main__":
     try:
         apply_config(load_config(config_paths()))
-        serve()
+        run_forever()
     except KeyboardInterrupt:
         sys.exit(0)

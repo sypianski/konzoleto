@@ -123,8 +123,8 @@ def load(path):
     """([(zestaw, [pole albo None, …]), …], {zestaw: {"x": [pola], "y": [pola]}}); pole = (glif, emoji, etykieta, akcja),
     „-” = puste pole. Wiersze zestawów „NAZWA+X” i „NAZWA+Y” to warianty zestawu NAZWA (X / Y wybiera je w tej samej komórce)."""
     sets, layers = {}, {}
-    for line in open(path, encoding="utf-8"):
-        p = line.rstrip("\n").split("\t")
+    for line in konzoleto_sciezki.menu_lines(path):
+        p = [konzoleto_sciezki.clean(x) for x in line.split("\t")]
         if not line.startswith("koło\t") or len(p) < 3:
             continue
         name = p[1].strip() or "koło"
@@ -155,7 +155,7 @@ def main():
     if only:
         sets = [s for s in sets if s[0] == only]
     if not sets:
-        print(TXT["no_rows"] % (TXT["only_set"] % only if only else "", path), file=sys.stderr)
+        konzoleto_sciezki.say(TXT["no_rows"] % (TXT["only_set"] % only if only else "", path))
         return 1
     k = 0                # bieżący zestaw (zawsze od pierwszego: ten sam ruch gałki = ta sama akcja)
     log = open(os.environ["HERDR_KOLO_LOG"], "a") if os.environ.get("HERDR_KOLO_LOG") else None
@@ -400,4 +400,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

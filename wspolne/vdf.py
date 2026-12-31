@@ -4,9 +4,33 @@ Tekstowy VDF (układy Steam Input, configset): lista par (klucz, wartość),
 bo klucze się powtarzają ("group", "preset", "binding").
 Binarny VDF (shortcuts.vdf): 0x00 mapa, 0x01 string, 0x02 int32 LE, 0x08 koniec.
 """
+import os
 import re
+import shutil
 import struct
 import zlib
+from pathlib import Path
+
+
+def write_file(path, data, keep_times=False):
+    """Replaces a file of Steam as a whole: an interrupted write (power loss, a killed service) leaves the old content, never
+    half of the new one. A symbolic link stays one. keep_times: the new file has the times of the old one (Steam checks the
+    size of its client files, uklad.sh their times)."""
+    path = Path(os.path.realpath(path))
+    tmp = path.with_name(path.name + ".konzoleto-tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            shutil.copymode(path, tmp)
+            if keep_times:
+                st = path.stat()
+                os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 # --- tekstowy -------------------------------------------------------------
 
@@ -72,18 +96,19 @@ def put(pairs, key, val):
 # --- binarny (shortcuts.vdf) ----------------------------------------------
 
 def bloads(data):
+    """A name that is not UTF-8 (a shortcut made by another tool) goes through unchanged: bdumps gives the same bytes back."""
     def obj(i):
         out = []
         while data[i] != 0x08:
             typ = data[i]
             j = data.index(0, i + 1)
-            key = data[i + 1:j].decode('utf-8')
+            key = data[i + 1:j].decode('utf-8', 'surrogateescape')
             i = j + 1
             if typ == 0x00:
                 val, i = obj(i)
             elif typ == 0x01:
                 j = data.index(0, i)
-                val = data[i:j].decode('utf-8')
+                val = data[i:j].decode('utf-8', 'surrogateescape')
                 i = j + 1
             elif typ == 0x02:
                 val = struct.unpack('<i', data[i:i + 4])[0]
@@ -100,11 +125,11 @@ def bloads(data):
 def bdumps(pairs):
     out = bytearray()
     for typ, key, val in pairs:
-        out += bytes([typ]) + key.encode('utf-8') + b'\0'
+        out += bytes([typ]) + key.encode('utf-8', 'surrogateescape') + b'\0'
         if typ == 0x00:
             out += bdumps(val)
         elif typ == 0x01:
-            out += val.encode('utf-8') + b'\0'
+            out += val.encode('utf-8', 'surrogateescape') + b'\0'
         else:
             out += struct.pack('<i', val)
     return bytes(out + b'\x08')

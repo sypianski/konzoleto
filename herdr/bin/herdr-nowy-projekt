@@ -157,6 +157,28 @@ _EN.update({
     'w pickerze ` p `:': 'in the picker ` p `:',
 })
 _EN.update({
+    'znaki zamienione na ASCII (%s)': 'characters changed to ASCII (%s)',
+    'istnieje, dopisany do herdr': 'exists, will be added to herdr',
+    'ta sama co w „%s”': 'the same as in “%s”',
+    'wolna': 'free',
+    'wiersz ikonki już jest w hooku': 'the icon line is already in the icon map',
+    'w hooku brak znacznika ': 'the icon map has no marker ',
+    'ikonka %s w hooku': 'icon %s in the icon map',
+    'błąd ': 'error ',
+    'katalog ': 'folder ',
+    'plik projektu': 'project file',
+    'ikonka': 'icon',
+    'Pierwszy commit': 'First commit',
+    'GitHub: %s/%s (prywatne)': 'GitHub: %s/%s (private)',
+    '%s/%s (prywatne)': '%s/%s (private)',
+    'Enter = karta z podsumowaniem': 'Enter = summary card',
+    'szukaj ▸ ': 'search ▸ ',
+    ' (w herdr)': ' (in herdr)',
+    'dla „%s”': 'for “%s”',
+    '⏳ dochodzi kolejna kolumna…': '⏳ another column is coming…',
+    '  ← → konto': '  ← → account',
+    'popraw: ': 'fix: ',
+    'inny': 'other',
     '↻ więcej': '↻ more',
     'repo w nowym katalogu': 'repo in the new folder',
     'backlog init (bez zakładki w workspace)': 'backlog init (no workspace tab)',
@@ -268,7 +290,7 @@ def slugify(text):
     s = re.sub(r"[\s_]+", "-", s)
     s = re.sub(r"[^a-z0-9.-]", "", s)
     s = re.sub(r"-{2,}", "-", s).strip("-.")
-    return s[:40], zam
+    return s[:40].strip("-."), zam
 
 
 def load_projects():
@@ -291,11 +313,13 @@ def load_projects():
         except Exception:
             continue
         wd = os.path.expanduser(str(d.get("working_dir", "")))
-        res.append({"file": fn, "name": str(d.get("name", "")), "dir": wd, "group": str(d.get("group", ""))})
+        res.append({"file": fn, "name": konzoleto_sciezki.clean(str(d.get("name", ""))), "dir": wd,
+                    "group": konzoleto_sciezki.clean(str(d.get("group", "")))})
     return res
 
 
 def short(path):
+    path = konzoleto_sciezki.clean(path)
     return "~" + path[len(HOME):] if path.startswith(HOME + "/") or path == HOME else path
 
 
@@ -380,7 +404,7 @@ class Stan:
 
     def plik_projektu(self):
         if self.podprojekt:
-            nad = re.sub(r"\s+", "-", self.kat["rodzic_nazwa"].lower())
+            nad = slugify(self.kat["rodzic_nazwa"])[0] or "projekt"      # the name comes from a file; it must stay a plain file name
             return "%s-%s.toml" % (nad, self.slug)
         return "%s.toml" % self.slug
 
@@ -415,7 +439,7 @@ def sprawdz(st):
     else:
         msg = []
         if zam:
-            msg.append(("warn", "znaki zamienione na ASCII (%s)" % ", ".join("%s → %s" % z for z in zam[:4])))
+            msg.append(("warn", _t("znaki zamienione na ASCII (%s)") % ", ".join("%s → %s" % z for z in zam[:4])))
         r["nazwa"] = msg[0] if msg else ("ok", _t("nazwa poprawna"))
     if not st.kat:
         r["katalog"] = ("err", _t("wybierz katalog"))
@@ -433,7 +457,7 @@ def sprawdz(st):
                     r["katalog"] = ("err", _t("jest już w herdr jako „%s”") % zajety[0]["name"])
                     blok.append(_t("katalog już w herdr"))
                 else:
-                    r["katalog"] = ("ok", "istnieje, dopisany do herdr")
+                    r["katalog"] = ("ok", _t("istnieje, dopisany do herdr"))
         else:
             if os.path.exists(d):
                 r["katalog"] = ("err", _t("katalog już istnieje"))
@@ -459,9 +483,9 @@ def sprawdz(st):
     elif st.ikonka():
         uz = st.ikony_uzyte.get(st.ikonka(), [])
         if uz:
-            r["ikona"] = ("warn", "ta sama co w „%s”" % os.path.basename(uz[0]))
+            r["ikona"] = ("warn", _t("ta sama co w „%s”") % os.path.basename(uz[0]))
         else:
-            r["ikona"] = ("ok", "wolna")
+            r["ikona"] = ("ok", _t("wolna"))
     else:
         r["ikona"] = ("ok", _t("bez ikonki"))
     if "github" in st.dodatki and st.istniejacy and os.path.isdir(os.path.join(d, ".git")):
@@ -523,7 +547,7 @@ def dopisz_ikone(st):
         raise RuntimeError(_t("ścieżka albo ikonka ma znaki, których nie wpiszę do skryptu"))
     marker = '"$HOME"/%s*)' % rel
     if any(marker in l for l in lines):
-        return "wiersz ikonki już jest w hooku"
+        return _t("wiersz ikonki już jest w hooku")
     anchor = "KREATOR-ANCHOR-" + rel.split("/")[0].upper()       # a directory may have its own place in the icon map
     if not any(anchor in l for l in lines):
         anchor = "KREATOR-ANCHOR-OTHER"
@@ -533,19 +557,19 @@ def dopisz_ikone(st):
             lines.insert(i + 1, case)
             break
     else:
-        raise RuntimeError("w hooku brak znacznika " + anchor)
+        raise RuntimeError(_t("w hooku brak znacznika ") + anchor)
     tmp = path + ".nowy"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     os.chmod(tmp, os.stat(path).st_mode)
     os.replace(tmp, path)
-    return "ikonka %s w hooku" % ic
+    return _t("ikonka %s w hooku") % ic
 
 
 def uruchom(cmd, cwd=None, env=None, timeout=90):
     r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or ["błąd " + str(r.returncode)])[-1][:120])
+        raise RuntimeError(((r.stderr or r.stdout).strip().splitlines() or [_t("błąd ") + str(r.returncode)])[-1][:120])
     return r.stdout
 
 
@@ -564,13 +588,13 @@ def wykonaj(st):
             return False
 
     if not st.istniejacy:
-        if not krok("katalog " + short(d), lambda: (os.makedirs(d), "katalog " + short(d))[1]):
+        if not krok(_t("katalog ") + short(d), lambda: (os.makedirs(d), _t("katalog ") + short(d))[1]):
             return wyn
     if "git" in st.dodatki and not os.path.isdir(os.path.join(d, ".git")):
         krok("git init", lambda: (uruchom(["git", "init", "-q"], cwd=d), "git init")[1])
-    krok("plik projektu", lambda: (zapisz_projekt(st, "backlog" in st.dodatki), "plik projektu " + st.plik_projektu())[1])
+    krok(_t("plik projektu"), lambda: (zapisz_projekt(st, "backlog" in st.dodatki), _t("plik projektu") + " " + st.plik_projektu())[1])
     if not st.podprojekt and st.ikonka():
-        krok("ikonka", lambda: dopisz_ikone(st))
+        krok(_t("ikonka"), lambda: dopisz_ikone(st))
     if "claude" in st.dodatki:
         def claude():
             p = os.path.join(d, "CLAUDE.md")
@@ -609,12 +633,12 @@ def wykonaj(st):
                 return _t("GitHub: katalog ma już remote, pominięto")
             if subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True).returncode != 0:
                 uruchom(["git", "add", "-A"], cwd=d)
-                uruchom(["git", "commit", "-q", "-m", "Pierwszy commit"], cwd=d)
+                uruchom(["git", "commit", "-q", "-m", _t("Pierwszy commit")], cwd=d)
             konto = st.konto_gh()
             tok = uruchom(["gh", "auth", "token", "--user", konto]).strip()
             env = dict(os.environ, GH_TOKEN=tok)
             uruchom(["gh", "repo", "create", "%s/%s" % (konto, os.path.basename(d)), "--private", "--source=.", "--remote=origin", "--push"], cwd=d, env=env, timeout=120)
-            return "GitHub: %s/%s (prywatne)" % (konto, os.path.basename(d))
+            return _t("GitHub: %s/%s (prywatne)") % (konto, os.path.basename(d))
         krok("GitHub", gh)
 
     def ws():
@@ -637,7 +661,10 @@ class Gen:
     def _run(self, rodzaj, kontekst):
         try:
             r = subprocess.run([GENERATOR, rodzaj, kontekst], capture_output=True, text=True, timeout=40)
-            self.wynik = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+            lines = [konzoleto_sciezki.clean(l).strip() for l in r.stdout.splitlines()]
+            if rodzaj == "emoji":                                # a sentence instead of icons would break the row
+                lines = [l for l in lines if not re.search(r"[\x00-\x7f]", l) and dw(l) <= 2]
+            self.wynik = [l for l in lines if l]
         except Exception:
             self.wynik = []
 
@@ -866,7 +893,7 @@ class UI:
                     if kl == "err" and slug:
                         parts.append(znacznik(kl) + " " + kt)
                     elif kl == "ok" and lvl == "ok" and slug and not st.istniejacy:
-                        parts.append(znacznik("ok") + " wolna")
+                        parts.append(znacznik("ok") + " " + _t("wolna"))
                     b.append(" " * 13 + "  ".join(parts))
                 else:
                     b.append(" " * 13 + D + (_t("Tab = zaproponuj z opisu (wpisz opis, potem Tab)") if f else "") + R)
@@ -962,7 +989,7 @@ class UI:
             "ikona": _t("←→↑↓ wybór · Enter dalej · przyciski: więcej / opisz / bez") if self.ik_akcja < 0 else _t("←→ przycisk · Enter uruchom · ↑ ikonki"),
             "prop": _t("Enter = propozycje nazw z opisu wpisanego w Nazwie"),
             "dodatki": _t("Enter = zmień dodatki"),
-            "dalej": "Enter = karta z podsumowaniem",
+            "dalej": _t("Enter = karta z podsumowaniem"),
         }.get(self.fokus, "") + (("  " + ERR + self.komunikat + R) if self.komunikat else "")
 
     # lista kategorii / katalogów
@@ -979,7 +1006,7 @@ class UI:
                     continue
                 for x in subs:
                     pth = os.path.join(base, x)
-                    et = "%s/%s" % (root, x)
+                    et = konzoleto_sciezki.clean("%s/%s" % (root, x))
                     sc = fuzzy(q, et) if q else 0
                     if sc is None:
                         continue
@@ -997,7 +1024,7 @@ class UI:
         out = []
         if q[0] in "/~":
             pth = os.path.expanduser(q)
-            out.append((-1, {"typ": "kat", "grupa": os.path.basename(pth.rstrip("/")).lower() or "inny", "rodzic_dir": pth.rstrip("/"),
+            out.append((-1, {"typ": "kat", "grupa": os.path.basename(pth.rstrip("/")).lower() or _t("inny"), "rodzic_dir": pth.rstrip("/"),
                              "etykieta": _t("inny katalog: ") + q, "n": 0}))
         for it in cats + subs:
             sc = fuzzy(q, it["etykieta"] + " " + it["grupa"])
@@ -1020,7 +1047,7 @@ class UI:
         else:
             self.poz = max(0, min(self.poz, len(sel) - 1))
         tytul = _t("Katalog do dodania") if st.istniejacy else _t("Gdzie założyć „%s”?") % (st.slug or "…")
-        L = [" " + B + tytul + R, " " + D + "szukaj ▸ " + R + self.q + B + "█" + R, ""]
+        L = [" " + B + tytul + R, " " + D + _t("szukaj ▸ ") + R + self.q + B + "█" + R, ""]
         cur_i = sel[self.poz] if sel else -1
         stos = self.pion(W, H) or W < 72
         if stos:
@@ -1044,7 +1071,7 @@ class UI:
             elif p["typ"] == "sub":
                 t = "⤷ " + padv(p["etykieta"], 22) + D + p["grupa"] + R
             else:
-                t = padv(p["etykieta"], 30) + (D + " (w herdr)" + R if p.get("w_herdr") else "")
+                t = padv(p["etykieta"], 30) + (D + _t(" (w herdr)") + R if p.get("w_herdr") else "")
             rows.append((" " + A + B + "▸ " + R + A + t + R) if on else ("   " + t))
         if stos:
             L.extend(cut(r, lw) for r in rows)
@@ -1078,7 +1105,7 @@ class UI:
 
     def propozycje(self, W, H):
         ctx = self.st.opis.strip()
-        L = [" " + B + _t("Propozycje nazw") + R + "  " + D + "dla „" + ctx[:W - 30] + "”" + R, ""]
+        L = [" " + B + _t("Propozycje nazw") + R + "  " + D + _t("dla „%s”") % ctx[:W - 30] + R, ""]
         if not self.kol:
             L.append(" " + D + (_t("⏳ generuję…") if self.gen_nazw else _t("brak propozycji — Enter na „więcej” spróbuje ponownie")) + R)
         else:
@@ -1095,7 +1122,7 @@ class UI:
                     L.append(" " + "".join(padv(x, cw) for x in cells))
                     L.append("")
         if self.gen_nazw and self.kol:
-            L.append(" " + D + "⏳ dochodzi kolejna kolumna…" + R)
+            L.append(" " + D + _t("⏳ dochodzi kolejna kolumna…") + R)
         na_przycisku = (self.pk[1] == 5 or not self.kol) and not self.pq
         L.append(" " + ((A + B + _t("▸ [ ↻ więcej propozycji ]") + R) if na_przycisku else D + _t("  [ ↻ więcej propozycji ]") + R))
         L.append("")
@@ -1122,7 +1149,7 @@ class UI:
             box = "[%s]" % (OK + "x" + R if k in st.dodatki else " ")
             extra = ""
             if k == "github":
-                extra = "  " + (A + st.konto_gh() + R) + (D + "  ← → konto" + R if len(st.konta) > 1 else D + _t("  (jedyne zalogowane konto)") + R)
+                extra = "  " + (A + st.konto_gh() + R) + (D + _t("  ← → konto") + R if len(st.konta) > 1 else D + _t("  (jedyne zalogowane konto)") + R)
             lab = padv(n, 24)
             L.append(" " + (A + "▸ " + R if on else "  ") + box + " " + ((B + lab + R) if on else lab) + D + op + R + extra)
         L.append("")
@@ -1157,7 +1184,7 @@ class UI:
             w("i", _t("Ikonka"), st.ikonka() or "—", sp.get("ikona"), cur == "ikona")
         elif st.podprojekt and HOOK:
             w("", _t("Ikonka"), st.ikonka() or "—", sp.get("ikona"))
-        w("", _t("Plik"), "projekti/" + st.plik_projektu() if False else st.plik_projektu(), sp.get("plik"))
+        w("", _t("Plik"), st.plik_projektu(), sp.get("plik"))
         dod = [n for k, n, _ in st.dostepne_dodatki() if k in st.dodatki]
         mk = (A + B + "▸" + R) if cur == "dodatki" else " "
         if dod:
@@ -1168,7 +1195,7 @@ class UI:
             L.append(mk + A + "[d]" + R + " " + padv(_t("Dodatki"), 9) + D + _t("brak") + R)
         if "github" in st.dodatki and st.konta:
             gh = sp.get("github")
-            L.append("     " + padv("GitHub", 9) + "%s/%s (prywatne)" % (st.konto_gh(), os.path.basename(st.katalog()) or "…") + (("  " + znacznik(gh[0]) + " " + gh[1]) if gh else ""))
+            L.append("     " + padv("GitHub", 9) + _t("%s/%s (prywatne)") % (st.konto_gh(), os.path.basename(st.katalog()) or "…") + (("  " + znacznik(gh[0]) + " " + gh[1]) if gh else ""))
         L.append("")
         if sp["blokada"]:
             L.append(" " + ERR + _t("Nie można zapisać: ") + ", ".join(sp["blokada"]) + R + D + _t("  (popraw pole klawiszem w nawiasie)") + R)
@@ -1395,7 +1422,7 @@ class UI:
                 st.dodatki = {"claude"} if not os.path.exists(os.path.join(it["dir"], "CLAUDE.md")) else set()
                 if not os.path.isdir(os.path.join(it["dir"], ".git")):
                     st.dodatki.add("git")
-                if not os.path.isdir(os.path.join(it["dir"], "backlog")):
+                if HAS_BACKLOG and not os.path.isdir(os.path.join(it["dir"], "backlog")):
                     st.dodatki.add("backlog")
                 st.dodatki |= EXTRAS & {"autocommit"}
             elif it["typ"] == "sub":
@@ -1483,7 +1510,7 @@ class UI:
                 return None
             sp = sprawdz(st)
             if sp["blokada"]:
-                self.komunikat = "popraw: " + ", ".join(sp["blokada"])
+                self.komunikat = _t("popraw: ") + ", ".join(sp["blokada"])
             else:
                 self.ekran = "run"
                 return "run"
@@ -1587,4 +1614,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

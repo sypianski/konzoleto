@@ -3,6 +3,7 @@ installation, the global options in ~/.ssh/config.
 
     python3 -B -m unittest discover -s tests -p 'test_user_files.py' -v
 """
+import configparser
 import os
 import shutil
 import subprocess
@@ -162,6 +163,31 @@ class UninstallTouchesOnlyOurs(Base):
         self.write(self.p(".config", "konsolerc"), KONSOLERC)
         self.run_script("konsole-deck", "uninstall.sh")
         self.assertEqual(self.read(self.p(".config", "konsolerc")), KONSOLERC)
+
+    def konsolerc(self):
+        c = configparser.RawConfigParser(delimiters=("=",))
+        c.optionxform = str
+        c.read(self.p(".config", "konsolerc"))
+        return {(g, k): v for g in c.sections() for k, v in c.items(g)}
+
+    def test_the_previous_konsole_settings_come_back(self):
+        before = self.konsolerc()
+        self.assertEqual(before["Desktop Entry", "DefaultProfile"], "Mine.profile")
+        self.run_script("konsole-deck", "install.sh")
+        self.assertEqual(self.konsolerc()["TabBar", "TabBarVisibility"], "AlwaysHideTabBar")
+        self.run_script("konsole-deck", "install.sh")                    # an update does not take our values for the user's
+        self.run_script("konsole-deck", "uninstall.sh")
+        self.assertEqual({k: v for k, v in self.konsolerc().items() if k in before}, before)
+        self.assertNotIn(("KonsoleWindow", "RememberWindowSize"), self.konsolerc())
+
+    def test_a_setting_changed_before_an_update_comes_back_too(self):
+        self.run_script("konsole-deck", "install.sh")
+        path = self.p(".config", "konsolerc")
+        self.write(path, self.read(path).replace("AlwaysHideTabBar", "ShowTabBarWhenNeeded"))
+        self.run_script("konsole-deck", "install.sh")
+        self.run_script("konsole-deck", "uninstall.sh")
+        self.assertEqual(self.konsolerc()["TabBar", "TabBarVisibility"], "ShowTabBarWhenNeeded")
+        self.assertEqual(self.konsolerc()["Desktop Entry", "DefaultProfile"], "Mine.profile")
 
     def test_the_layout_does_not_take_the_entry_of_the_steam_interface(self):
         subprocess.run([sys.executable, "-B", os.path.join(tk.STEAM_INPUT, "apply_neptune.py")], env=self.d.env(), check=True,

@@ -365,7 +365,7 @@ class Deck:
     def env(self, **extra):
         e = {"PATH": self.atrapy + ":" + os.environ["PATH"], "HOME": self.home, "ATRAPY": self.atrapy,
              "ATRAPY_LOG": self.log, "LANG": "C.UTF-8", "KONZOLETO_LANG": "pl", "USER": "deck", "XDG_RUNTIME_DIR": self.home,
-             "KONZOLETO_BUTIKO": "0"}   # no download from a test
+             "KONZOLETO_DAEMON_SETTLE": "0", "KONZOLETO_BUTIKO": "0"}   # no download from a test
         e.update(self.domyslne)
         e.update(extra)
         return e
@@ -541,13 +541,14 @@ class UkladNaDecku(unittest.TestCase):
 
 class WylaczanieSteama(unittest.TestCase):
     """apply-on-deck.sh: zawieszony po -shutdown Steam (25 XI 2026) nie może zostawić Decka bez Steama."""
+    GAMESCOPE = True   # Game Mode; tests/test_steam_files.py runs the same without it
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.d = Deck(self._tmp.name)
         self.pid_plik = os.path.join(self.d.atrapy, "steam.pid")
         atrapy = {   # pgrep -x steam = żywy proces „Steama” z pliku; steam -shutdown kończy go tylko, gdy ma się zamknąć
-            "pgrep": 'case "$*" in *"-x steam"*) p=$(cat "$ATRAPY/steam.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo "$p" ;; *) exit 1 ;; esac',
+            "pgrep": 'case "$*" in *"-x steam"*) p=$(cat "$ATRAPY/steam.pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && echo "$p" ;; *gamescope*) ' + ("exit 0" if self.GAMESCOPE else "exit 1") + ' ;; *) exit 1 ;; esac',
             "steam": 'echo "steam $*" >> "$ATRAPY_LOG"; [ -f "$ATRAPY/zamyka" ] && kill "$(cat "$ATRAPY/steam.pid")"; exit 0',
             "steamos-session-select": 'echo "steamos-session-select $*" >> "$ATRAPY_LOG"',
         }
@@ -615,6 +616,9 @@ def _butiko_manifest():
 BUTIKO_MANIFEST = _butiko_manifest()
 
 
+PUBLIC_REPO = "https://github.com/sypianski/konzoleto.git"
+
+
 class Butiko(unittest.TestCase):
     def test_wpisy_zgodne_ze_schematem(self):
         for n in ("konsole-deck", "menuo-deck"):
@@ -643,7 +647,13 @@ class Butiko(unittest.TestCase):
         for n in ("konsole-deck", "menuo-deck"):
             with open(os.path.join(ROOT, "butiko", "apps.d", n + ".toml"), "rb") as f:
                 (a,) = tomllib.load(f)["app"]
-            self.assertEqual(manifest.get(n), a, f"{n}: wpis w apps.toml Butiko różni się od butiko/apps.d/{n}.toml")
+            listed = dict(manifest.get(n) or {})
+            # the list of Butiko is public: address and channel as in the public export (here: the author's channel)
+            if listed.get("repo") == PUBLIC_REPO:
+                self.assertEqual(listed.pop("channel", None), "tags", n)
+                listed["repo"] = a["repo"]
+                a = {k: v for k, v in a.items() if k != "channel"}
+            self.assertEqual(listed, a, f"{n}: wpis w apps.toml Butiko różni się od butiko/apps.d/{n}.toml")
 
     @needs_git_clone
     def test_proba_nie_daje_aktualizacji(self):
@@ -692,6 +702,15 @@ class Butiko(unittest.TestCase):
                         BUTIKO_APP_DIR=ROOT, KONZOLETO_Z_STEAMDECK=stary, timeout=60).stdout
             for krok in ("== 1/3", "== 2/3", "== 3/3", "Przenoszę też menuo-deck"):
                 self.assertIn(krok, out)
+            # no consent has been answered: the log ends with what to do; after an answer (also "no") it does not
+            self.assertIn("install.sh deck", out.strip().split("\n")[-1])
+            answered = os.path.join(d.home, ".config", "konzoleto", "zgoda-steam")
+            os.makedirs(os.path.dirname(answered), exist_ok=True)
+            with open(answered, "w") as f:
+                f.write("debug=nie\nlatki=nie\nrestart=nie\n")
+            again = d.run(["bash", os.path.join(ROOT, "butiko", "nakladka.sh")], BUTIKO_APP_ID="konsole-deck",
+                          BUTIKO_APP_DIR=ROOT, timeout=60).stdout
+            self.assertNotIn("Pierwsza instalacja", again)
             head = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
             with open(os.path.join(zn, "menuo-deck.commit")) as f:
                 self.assertEqual(f.read().strip(), head)
@@ -1122,7 +1141,7 @@ class ConfigHerdr(unittest.TestCase):
             "# stara kopia bloku z konzoleto", "[[keys.command]]", 'key = "%s"' % jeden["key"], 'type = "shell"', 'command = "stare"', "",
             "[ui]", "confirm_close = true", ""])
         raz, usuniete = kh.scal(user, frag)
-        self.assertEqual(usuniete, [jeden["key"]])
+        self.assertEqual([key for key, _ in usuniete], [jeden["key"]])
         d = tomllib.loads(raz)
         klucze = [c["key"] for c in d["keys"]["command"]]
         self.assertEqual(len(klucze), len(set(klucze)), "dubel po scaleniu")
@@ -1165,6 +1184,98 @@ class ConfigHerdr(unittest.TestCase):
                         with open(cfg, encoding="utf-8") as f:
                             self.assertEqual(f.read(), text)
                         self.assertEqual(os.listdir(d), ["config.toml"])
+
+    def _run(self, command, cfg, *args):
+        return subprocess.run([sys.executable, "-B", os.path.join(HERDR, "lib", "konfig_herdr.py"), command, cfg, *args],
+                              capture_output=True, text=True, env=dict(os.environ, KONZOLETO_LANG="en"))
+
+    def test_first_backup_stays_and_replaced_bindings_come_back(self):
+        """Two merges and an uninstall: the config from before konzoleto is still there, and so is the user's own F9."""
+        import tomllib
+        mine = '# my own F9\n[[keys.command]]  # mine\nkey = "f9"\ntype = "shell"\ncommand = "my-tool"\n'
+        old_copy = '[[keys.command]]\nkey = "f7"\ntype = "shell"\ncommand = "$HOME/.local/bin/herdr-nowe-okno"\n'
+        original = '[theme]\nname = "x"\n\n%s\n%s' % (mine, old_copy)
+        with tempfile.TemporaryDirectory() as d:
+            cfg = os.path.join(d, "config.toml")
+
+            def read(suffix=""):
+                with open(cfg + suffix, encoding="utf-8") as f:
+                    return f.read()
+
+            with open(cfg, "w", encoding="utf-8") as f:
+                f.write(original)
+            os.chmod(cfg, 0o600)
+            self.assertEqual(self._run("scal", cfg).returncode, 0)
+            with open(cfg, "a", encoding="utf-8") as f:
+                f.write("\n[ui]\nconfirm_close = true\n")
+            overlay = os.path.join(d, "own.toml")
+            with open(overlay, "w", encoding="utf-8") as f:
+                f.write('[[keys.command]]\nkey = "alt+f9"\ntype = "shell"\ncommand = "true"\n')
+            self.assertEqual(self._run("scal", cfg, "--overlay", overlay).returncode, 0)
+            self.assertEqual(read(".bak-konzoleto-orig"), original)
+            self.assertIn("konzoleto", read(".bak-konzoleto"))               # the last state, as before
+            self.assertEqual(read(".konzoleto-replaced"), mine)               # not the old copy of our own block
+            self.assertEqual(os.stat(cfg).st_mode & 0o777, 0o600)
+            r = self._run("usun", cfg)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("your binding of f9 is back", r.stdout)
+            data = tomllib.loads(read())
+            self.assertEqual([(c["key"], c["command"]) for c in data["keys"]["command"]], [("f9", "my-tool")])
+            self.assertEqual(data["ui"], {"confirm_close": True})
+            self.assertIn("# my own F9", read())
+            self.assertFalse(os.path.exists(cfg + ".konzoleto-replaced"))
+            self.assertEqual(sorted(os.listdir(d)), ["config.toml", "config.toml.bak-konzoleto", "config.toml.bak-konzoleto-orig", "own.toml"])
+
+    def test_unusual_but_valid_toml_is_merged_and_restored(self):
+        """Indented headers, comments after them, spaces inside, arrays over many lines, brackets inside values."""
+        import tomllib
+        kh = self.lib()
+        with open(self.FRAG, encoding="utf-8") as f:
+            frag = f.read()
+        user = "\n".join([
+            "[ui.sidebar.spaces]", "rows = [", '  ["state_icon"],', '["workspace"]', "]", 'note = """', "[keys]", '"""', "",
+            "  [ keys ]   # shortcuts", 'zoom = [', '  "prefix+z",  # mine', "]", "next_tab = [", '  "alt+n"', "]", "",
+            "  [[ keys.command ]] # mine", '  key = "f9"', '  type = "shell"', '  command = "old"', ""])
+        tomllib.loads(user)
+        merged, removed = kh.scal(user, frag)
+        self.assertEqual([key for key, _ in removed], ["f9"])
+        data = tomllib.loads(merged)
+        self.assertEqual(data["keys"]["zoom"], ["prefix+z", "ctrl+alt+z"])
+        self.assertEqual(data["keys"]["next_tab"], ["alt+n", "ctrl+alt+r"])
+        self.assertIn("# mine", merged)
+        self.assertEqual(data["ui"], tomllib.loads(user)["ui"])
+        self.assertEqual(kh.scal(merged, frag)[0], merged)
+        self.assertEqual(kh.restore(kh.usun(merged, frag), removed[0][1])[0].split(), user.split())
+
+    def test_unreadable_files_end_in_one_sentence(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg, overlay = os.path.join(d, "config.toml"), os.path.join(d, "own.toml")
+            with open(cfg, "wb") as f:
+                f.write(b'name = "\xff"\n')
+            r = self._run("scal", cfg)
+            self.assertEqual(r.returncode, 3)
+            self.assertIn("cannot be read", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            os.unlink(cfg)
+            for bad in ('keys = {command = [{key = "f1"}]}\n', "keys = 1\n", '[keys]\ncommand = "x"\n'):
+                with open(overlay, "w", encoding="utf-8") as f:
+                    f.write(bad)
+                r = self._run("scal", cfg, "--overlay", overlay, "--dry-run")
+                self.assertEqual(r.returncode, 0, bad + r.stderr)             # the repo's part goes in without it
+                self.assertIn("overlay skipped", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
+    def test_update_header_with_a_comment(self):
+        import importlib.util
+        import tomllib
+        spec = importlib.util.spec_from_file_location("aktualizacje_herdr", os.path.join(HERDR, "lib", "aktualizacje_herdr.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        text = '[theme]\nname = "x"\n\n  [update]  # updates\nchannel = "stable"\n'
+        new, code = mod.wylacz(text)
+        self.assertEqual(code, 0)
+        self.assertEqual(tomllib.loads(new)["update"], {"channel": "stable", "version_check": False})
+        self.assertEqual(mod.przywroc(new)[0], text)
 
     def test_pusty_config_i_inny_katalog_skryptow(self):
         import tomllib
@@ -1321,7 +1432,7 @@ class OverlayAddons(unittest.TestCase):
             self.assertEqual(commands["prefix+q"], "true")
             again = self._installer(tmp)
             self.assertIn("new 0, relinked 0", again.stdout)
-            self.assertIn("bez zmian", again.stdout)                            # the config: nothing to merge the second time
+            self.assertIn("config unchanged", again.stdout)                            # the config: nothing to merge the second time
 
             # a script deleted from the overlay: its link goes away, the repo's script comes back under that name
             os.remove(os.path.join(overlay, "bin", "herdr-menu"))
@@ -1460,12 +1571,17 @@ class InstalatorKonsoleDeck(unittest.TestCase):
         self.assertIn("pomijam krok „paski narzędzi”", r.stderr)
         self.assertFalse(self.zainstalowane(".local", "share", "kxmlgui5", "konsole", "konsoleui.rc"))
         self.assertTrue(self.zainstalowane(".local", "share", "konsole", "Deck.profile"), "reszta ustawień ma się zainstalować")
-        # zgodna wersja (łatkowa się nie liczy) instaluje paski
-        self.d.atrapa("konsole", 'echo "konsole 25.04.9"')
-        r = self.inst()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("pomijam krok", r.stderr)
-        self.assertTrue(self.zainstalowane(".local", "share", "kxmlgui5", "konsole", "konsoleui.rc"))
+        # every listed version installs the bars (the patch number does not count)
+        for version in ("25.04.9", "26.04.3", "26.04.0"):
+            with self.subTest(version=version):
+                rc = os.path.join(self.d.home, ".local/share/kxmlgui5/konsole/konsoleui.rc")
+                if os.path.exists(rc):
+                    os.remove(rc)
+                self.d.atrapa("konsole", 'echo "konsole %s"' % version)
+                r = self.inst()
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("pomijam krok", r.stderr)
+                self.assertTrue(os.path.exists(rc))
 
     def test_blad_w_polowie_mowi_co_zrobione_i_uninstall_przywraca(self):
         r = self.inst(PSUJ="TabBarVisibility")
@@ -1648,7 +1764,7 @@ class Zaleznosci(unittest.TestCase):
                 os.symlink(p, os.path.join(self.sys, n))
         self.bash = shutil.which("bash")
         for n in ("tmux", "xprop", "xdotool", "kwriteconfig6", "kreadconfig6", "python3", "systemctl", "fc-list",
-                  "update-desktop-database", "fish", "jq", "herdr", "backlog", "claude", "gh"):
+                  "update-desktop-database", "fish", "jq", "herdr", "backlog", "claude", "gh", "systemd-run"):
             self.atrapa(n)
         self.atrapa("arecord", 'echo "card 0: Deck"')
 
@@ -1738,6 +1854,21 @@ class Zaleznosci(unittest.TestCase):
         self.assertIn("brakuje: jq — potrzebne do:", r.stderr)
         self.assertIn("herdr-zadania", r.stderr)   # które popupy przestaną działać bez backlog
         self.assertIn("brakuje: gh — potrzebne do: herdr-nowy-projekt", r.stderr)
+
+    def test_herdr_outside_path(self):
+        # SteamOS has no ~/.local/bin in PATH; konzoleto starts herdr from there anyway
+        self.bez("herdr")
+        self.assertIn("brakuje: herdr", self.lib("zal_sprawdz host").stderr)
+        self.assertNotIn("brakuje: herdr", self.lib("ZAL_HERDR_COMES=1 zal_sprawdz host").stderr)
+        bindir = os.path.join(self.tmp, "local-bin")
+        os.makedirs(bindir)
+        herdr = os.path.join(bindir, "herdr")
+        with open(herdr, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(herdr, 0o755)
+        r = self.lib("zal_sprawdz host; herdr_path", KONZOLETO_BIN=bindir)
+        self.assertNotIn("brakuje: herdr", r.stderr)
+        self.assertEqual(r.stdout.strip(), herdr)
 
     def test_herdr_install_przerywa_przed_zmianami(self):
         self.bez("jq")
@@ -1912,7 +2043,10 @@ class DefaultMenu(unittest.TestCase):
         for w in self._wiersze():
             if w[0] == "koło":
                 zestawy.setdefault(w[1], []).append(w)
-        self.assertEqual(set(zestawy), {"prompty", "komendy", "praca", "sesja"})       # the four sets the pad layout opens
+        self.assertEqual({n.partition("+")[0] for n in zestawy}, {"prompty", "komendy", "praca", "sesja"})   # opened by the layout
+        self.assertEqual({n for n in zestawy if "+" in n}, {"prompty+X", "prompty+Y", "komendy+X", "komendy+Y"})
+        for nazwa in ("prompty+X", "prompty+Y"):
+            self.assertEqual(len([w for w in zestawy[nazwa] if w[2] != "-"]), 8, nazwa)
         for nazwa, pola in zestawy.items():
             self.assertLessEqual(len(pola), 8, nazwa)
             for w in pola:
@@ -1954,6 +2088,8 @@ class DefaultMenu(unittest.TestCase):
                 akcja = (w[3] if len(w) == 4 else w[2]).removeprefix("herdr:")
                 self.assertIn(akcja, ikony, "%s: no icon for „%s”" % (os.path.basename(menu), w[2]))
                 uzyte.add(akcja)
+        uzyte |= {p + w[4][1:] for w in _menu_rows(os.path.join(HERDR, "skills-menu.tsv")) if w[1] == "menu"
+                  for p in ("/", "/konzoleto-")}                         # optional skills
         self.assertEqual(ikony - uzyte, set(), "icons without a menu item")
 
     def test_first_prompt_and_shortcuts_resolve_without_an_overlay(self):
@@ -2026,7 +2162,7 @@ class Doctor(unittest.TestCase):
         with open(os.path.join(ROOT, "konsole-deck/kxmlgui/KONSOLE_WERSJA")) as f:
             wersja = f.read().split()[0]
         for n in ("tmux", "xprop", "xdotool", "kwriteconfig6", "kreadconfig6", "python3", "fc-list", "update-desktop-database",
-                  "fish", "jq", "backlog", "claude", "gh"):
+                  "fish", "jq", "backlog", "claude", "gh", "systemd-run"):
             self.atrapa(n)
         self.atrapa("fc-list", 'echo "FantasqueSansM Nerd Font Mono"')
         self.atrapa("arecord", 'echo "card 0: Deck"')

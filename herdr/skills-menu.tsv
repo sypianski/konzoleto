@@ -1,0 +1,12 @@
+# skills-menu.tsv — rows for the optional skills of konzoleto (skills/, installed by `install.sh skills`). They are added to the
+# default menu only: an own list (~/.config/konzoleto/menu.tsv) stays exactly as its owner wrote it. A row counts only when
+# the installer put that skill in place, or when the user chose their own skill of the same name for it. A skill installed next
+# to the user's own is started as /konzoleto-<skill>.
+# Format: skill<TAB>tab<TAB>group<TAB>label<TAB>action; from the second field on as in menu.tsv. A row of the tab "koło" takes
+# the first empty field ("-") of its wheel set; with no empty field left it is not shown in the wheel.
+delegate	menu	skille	/delegate…	/delegate…
+decide	menu	skille	/decide	/decide
+orchestrate	menu	skille	/orchestrate	/orchestrate
+delegate	koło	komendy	D/📨 /delegate (…)	/delegate…
+decide	koło	komendy	⚖/🧭 /decide	/decide
+orchestrate	koło	praca	♪/🎼 /orchestrate	/orchestrate

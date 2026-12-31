@@ -29,7 +29,6 @@ Writing is idempotent, keeps other shortcuts byte for byte (the parser has to re
 without changing anything) and makes the backup shortcuts.vdf.konzoleto-bak once.
 Needs vdf.py (next to it or in ../../wspolne) and skrot_herdr.py next to it.
 """
-import subprocess
 import sys
 from pathlib import Path
 
@@ -86,7 +85,7 @@ def save(path, raw, root):
         if not bak.exists() and not path.with_name(path.name + FORMER_BAK).exists():
             bak.write_bytes(raw)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(vdf.bdumps(root))
+    vdf.write_file(path, vdf.bdumps(root))
 
 
 def uklad_przypisany(acc, name=NAME):
@@ -131,7 +130,13 @@ def stan():
     kk = konta()
     if not kk:
         return "brak-steama"
-    return min((account_state(acc) for acc in kk), key=STATES.index)
+    states = []
+    for acc in kk:
+        try:
+            states.append(account_state(acc))
+        except Exception as e:  # noqa: BLE001  (parsers of files that belong to Steam)
+            print(f"! konto {acc.name}: {type(e).__name__}: {e}", file=sys.stderr)
+    return min(states, key=STATES.index, default="brak")
 
 
 def nasz(entry):
@@ -141,53 +146,68 @@ def nasz(entry):
 
 
 def steam_closed_or_exit(hint):
-    if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0:
+    if an.steam_runs():
         sys.exit(STEAM_RUNS + hint)
+
+
+def for_each_account(step, *args):
+    """One account whose files cannot be read must not stop the others; the exit status still says that something failed."""
+    failed = []
+    for acc in konta():
+        try:
+            step(acc, *args)
+        except (Exception, SystemExit) as e:  # noqa: BLE001  (SystemExit: load() and the "no section" refusals)
+            failed.append(f"konto {acc.name}: {e}" if isinstance(e, SystemExit) else f"konto {acc.name}: {type(e).__name__}: {e}")
+    if failed:
+        sys.exit("\n".join(failed))
 
 
 def rename(take_over=False):
     """A former name → "konzoleto" in place: our shortcut always, a hand-made one only with take_over. When the account
     already has a "konzoleto" shortcut, our old one is a leftover and is removed together with its configset entries."""
     steam_closed_or_exit("Nazwę skrótu zmienia restart Steama (uklad.sh).")
-    for acc in konta():
-        path = acc / "config" / "shortcuts.vdf"
-        if not path.exists():
+    for_each_account(rename_account, take_over)
+
+
+def rename_account(acc, take_over):
+    path = acc / "config" / "shortcuts.vdf"
+    if not path.exists():
+        return
+    raw, root, items = load(path)
+    if items is None:
+        return
+    present = any(entry_name(e[2]) == NAME for e in items)
+    done, leftovers = [], []
+    for item in list(items):
+        entry = item[2]
+        old = entry_name(entry)
+        if old not in LEGACY_NAMES:
             continue
-        raw, root, items = load(path)
-        if items is None:
-            continue
-        present = any(entry_name(e[2]) == NAME for e in items)
-        done, leftovers = [], []
-        for item in list(items):
-            entry = item[2]
-            old = entry_name(entry)
-            if old not in LEGACY_NAMES:
-                continue
-            ours = nasz(entry)
-            appid = next((v for _t, k, v in entry if k == "appid"), 0) & 0xFFFFFFFF
-            if not (ours or take_over):
-                print(f"{path}: skrót {old} dodany poza konzoleto — zostaje pod swoją nazwą "
-                      f"(zmiana nazwy na {NAME}: uklad.sh shortcut-take-over)")
-            elif not present:
-                for field in entry:
-                    if field[1].lower() == "appname":
-                        field[2] = NAME
-                present = True
-                done.append(f"skrót {old} ma teraz nazwę {NAME} (appid {appid} bez zmian)")
-            elif ours:
-                items[:] = [i for i in items if i is not item]   # numery pozostałych wpisów bez zmian
-                leftovers.append(appid)
-                done.append(f"usunięto dawny skrót {old} (appid {appid}): skrót {NAME} już jest")
-            else:
-                print(f"{path}: skrót {NAME} już jest — skrót {old} dodany poza konzoleto zostaje")
-        if done:
-            save(path, raw, root)
-            for line in done:
-                print(f"{path}: {line}")
-        cfg = an.configs / acc.name / "config"
-        for appid in leftovers:
-            for f in an.configset_files(cfg):
-                an.usun_wpisy(f, [str(appid)])
+        ours = nasz(entry)
+        appid = next((v for _t, k, v in entry if k == "appid"), 0) & 0xFFFFFFFF
+        if not (ours or take_over):
+            print(f"{path}: skrót {old} dodany poza konzoleto — zostaje pod swoją nazwą "
+                  f"(zmiana nazwy na {NAME}: uklad.sh shortcut-take-over)")
+        elif not present:
+            for field in entry:
+                if field[1].lower() == "appname":
+                    field[2] = NAME
+            present = True
+            done.append(f"skrót {old} ma teraz nazwę {NAME} (appid {appid} bez zmian)")
+        elif ours:
+            items[:] = [i for i in items if i is not item]   # numery pozostałych wpisów bez zmian
+            leftovers.append(appid)
+            done.append(f"usunięto dawny skrót {old} (appid {appid}): skrót {NAME} już jest")
+        else:
+            print(f"{path}: skrót {NAME} już jest — skrót {old} dodany poza konzoleto zostaje")
+    if done:
+        save(path, raw, root)
+        for line in done:
+            print(f"{path}: {line}")
+    cfg = an.configs / acc.name / "config"
+    for appid in leftovers:
+        for f in an.configset_files(cfg):
+            an.usun_wpisy(f, [str(appid)])
 
 
 def dodaj():
@@ -195,43 +215,49 @@ def dodaj():
     kk = konta()
     if not kk:
         sys.exit("✗ brak kont w ~/.local/share/Steam/userdata — uruchom Steama i zaloguj się")
+    for_each_account(add_to_account)
+
+
+def add_to_account(acc):
     top, signed = vdf.shortcut_appid(EXE, NAME)
-    for acc in kk:
-        path = acc / "config" / "shortcuts.vdf"
-        raw, root, items = load(path)
-        if items is None:
-            sys.exit(f"✗ {path}: brak sekcji shortcuts — przerywam, nic nie zmieniam.")
-        names = [entry_name(e[2]) for e in items]
-        if NAME in names:
-            print(f"{path}: skrót {NAME} już jest")
-            continue
-        # one with a layout of its own does not serve konzoleto, so ours goes next to it
-        old = next((n for n in LEGACY_NAMES if n in names and not own_layout(acc, [e[2] for e in items], n)), None)
-        if old:   # ours would have been renamed by rename(); this one is somebody else's
-            print(f"{path}: skrót {old} (dawna nazwa) już jest — drugiego nie dodaję")
-            continue
-        idx = 1 + max([int(k) for _, k, _ in items if k.isdigit()], default=-1)
-        icon = acc / "config" / "grid" / f"{top}_icon.png"
-        items.append(skrot_herdr.entry(idx, signed, str(icon), NAME, EXE, STARTDIR, OPCJE))
-        save(path, raw, root)
-        print(f"{path}: dodano skrót {NAME} (appid {top})")
+    path = acc / "config" / "shortcuts.vdf"
+    raw, root, items = load(path)
+    if items is None:
+        sys.exit(f"✗ {path}: brak sekcji shortcuts — przerywam, nic nie zmieniam.")
+    names = [entry_name(e[2]) for e in items]
+    if NAME in names:
+        print(f"{path}: skrót {NAME} już jest")
+        return
+    # one with a layout of its own does not serve konzoleto, so ours goes next to it
+    old = next((n for n in LEGACY_NAMES if n in names and not own_layout(acc, [e[2] for e in items], n)), None)
+    if old:   # ours would have been renamed by rename(); this one is somebody else's
+        print(f"{path}: skrót {old} (dawna nazwa) już jest — drugiego nie dodaję")
+        return
+    idx = 1 + max([int(k) for _, k, _ in items if k.isdigit()], default=-1)
+    icon = acc / "config" / "grid" / f"{top}_icon.png"
+    items.append(skrot_herdr.entry(idx, signed, str(icon), NAME, EXE, STARTDIR, OPCJE))
+    save(path, raw, root)
+    print(f"{path}: dodano skrót {NAME} (appid {top})")
 
 
 def usun():
     steam_closed_or_exit("Zamknij Steama i uruchom odinstalowanie ponownie.")
-    for acc in konta():
-        path = acc / "config" / "shortcuts.vdf"
-        if not path.exists():
-            continue
-        raw, root, items = load(path)
-        if items is None:
-            continue
-        zostaja = [e for e in items if not nasz(e[2])]
-        if len(zostaja) == len(items):
-            continue
-        items[:] = zostaja   # numery cudzych wpisów bez zmian (bajt w bajt)
-        path.write_bytes(vdf.bdumps(root))
-        print(f"{path}: usunięto skrót {NAME}")
+    for_each_account(remove_from_account)
+
+
+def remove_from_account(acc):
+    path = acc / "config" / "shortcuts.vdf"
+    if not path.exists():
+        return
+    raw, root, items = load(path)
+    if items is None:
+        return
+    zostaja = [e for e in items if not nasz(e[2])]
+    if len(zostaja) == len(items):
+        return
+    items[:] = zostaja   # numery cudzych wpisów bez zmian (bajt w bajt)
+    save(path, raw, root)
+    print(f"{path}: usunięto skrót {NAME}")
 
 
 if __name__ == "__main__":

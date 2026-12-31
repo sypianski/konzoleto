@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Ściągawka skrótów pada w Konsole na Decku: pełnoekranowy popup herdr pod przytrzymanym ≡ (układ wysyła F1).
-Repo steamdeck: decyzje PC-006 (≡ przytrzymane), PC-008 (bez przewijania, zakładki grup), PC-009 (nauka skrótów);
-wspolne/konstytucja-ui.md §2a–2c. Jedyne miejsce ze skrótami: na ekranie nie ma legend.
+Zasady: bez przewijania (jedna grupa na zakładkę), nauka skrótów wg dziennika użycia, na ekranie nie ma innych legend.
 
 Użycie: herdr-sciagawka [--tekst [SZER [WYS]]] [--reset] [TABELA.tsv]
   bez flag   popup na /dev/tty
@@ -39,7 +38,8 @@ import sciagawka as S  # noqa: E402
 
 TABMENU = os.path.join(os.path.dirname(os.path.realpath(__file__)), "herdr-tabmenu")
 LANG = konzoleto_sciezki.jezyk()      # pl | en: KONZOLETO_LANG → ~/.config/konzoleto/lang → LANG (jak wspolne/jezyk.sh)
-TXT = konzoleto_sciezki.Teksty({       # teksty interfejsu: (po polsku, in English); opisy skrótów są w sciagawka.en.tsv
+TXT = konzoleto_sciezki.Teksty({
+    "empty": ("Pusta ściągawka: %s", "Empty cheat sheet: %s"),       # teksty interfejsu: (po polsku, in English); opisy skrótów są w sciagawka.en.tsv
     "globalne": ("≡ przytrzymane ściągawka · View dyktuj · L4 + R4 uwaga głosowa",
                  "≡ held cheat sheet · View dictate · L4 + R4 voice note"),
     "podpowiedz": ("L1 R1 albo ← → zakładka · ≡ przytrzymane, B albo A zamyka",
@@ -64,7 +64,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # kolory motywu tokyo-night (ciemny) i tokyo-night-day (jasny), jak w herdr; tło rozpoznaje zapytanie OSC 11
 MOTYW = {"ciemny": {"fg": (192, 202, 245), "bg": (26, 27, 38), "ok": (158, 206, 106), "cy": (125, 207, 255), "ye": (224, 175, 104)},
          "jasny": {"fg": (55, 96, 191), "bg": (225, 226, 231), "ok": (88, 117, 57), "cy": (0, 113, 151), "ye": (140, 108, 62)}}
-PRZYGASZONE = 0.62   # szary: tyle koloru tekstu na tle (konstytucja §1 pkt 6: nie ciemniej niż 58 %)
+PRZYGASZONE = 0.62   # szary: tyle koloru tekstu na tle (nie ciemniej niż 58 %)
 PLAKIETKA = 0.18     # tło plakietki przycisku w pasku podstaw
 PAS = 0.07           # tło co drugiego wiersza
 
@@ -339,6 +339,9 @@ def main(argv):
         ok = S.wyzeruj(stan)
         print(TXT["wyzerowana"] if ok else TXT["zapis_blad"] % stan)
         return 0 if ok else 1
+    if not any(w.sekcja not in ("-", "podstawy") for w in wiersze):       # nothing to put on a tab
+        konzoleto_sciezki.say(TXT["empty"] % path)
+        return 1
     podst = S.podstawy(wiersze)
     if tekst:
         W, H = tekst
@@ -417,4 +420,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    konzoleto_sciezki.popup(main, sys.argv)

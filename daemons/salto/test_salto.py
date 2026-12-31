@@ -182,4 +182,32 @@ with tempfile.TemporaryDirectory() as tmp:
     s.steam_ui(5, switched=True)
     assert len(calls) == 1 and "SetRunningApp(5)" in calls[0]
 
+# one xprop for two properties; no gamescope = nothing
+class Out:
+    def __init__(self, text):
+        self.stdout = text
+real_run = s.subprocess.run
+s.subprocess.run = lambda *a, **k: Out("GAMESCOPE_FOCUSABLE_APPS(CARDINAL) = 769, 12\nGAMESCOPE_FOCUSED_APP(CARDINAL) = 12\n")
+assert s.root_props("A", "B") == {"GAMESCOPE_FOCUSABLE_APPS": [769, 12], "GAMESCOPE_FOCUSED_APP": [12]}
+s.subprocess.run = lambda *a, **k: Out("GAMESCOPE_FOCUSABLE_APPS:  not found.\nGAMESCOPE_FOCUSED_APP:  not found.\n")
+assert s.root_props("A", "B") == {} and s.snapshot()[0] is None
+s.subprocess.run = real_run
+
+# the pointer and Steam's interface: at once after a change of app, seldom while a game stays on top, Konsole is watched
+def chores(konsole, seconds):
+    parked, told = [], []
+    s.park_pointer = lambda switched=False: parked.append(switched) or konsole
+    s.steam_ui = lambda app, switched=False: told.append(app)
+    c, t = s.Chores(), 1000.0
+    c.run(t, [5, 6], 6)
+    parked.clear(), told.clear()
+    while t < 1000.0 + seconds:
+        t += s.TICK
+        c.run(t, [5, 6], 5)
+    assert parked[0] is True and not any(parked[1:]) and told[0] == 5
+    return len(parked), len(told)
+parked, told = chores(False, 600)
+assert parked <= 70 and told <= 21, (parked, told)
+assert chores(True, 600)[0] == 300
+
 print("ok")

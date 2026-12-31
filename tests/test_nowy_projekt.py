@@ -20,6 +20,8 @@ from pathlib import Path
 try:
     import pyte
 except ImportError:  # pragma: no cover
+    if os.environ.get("KONZOLETO_TESTS_STRICT") == "1":       # before a release: a skipped wizard must not look like a tested one
+        raise
     pyte = None
 
 os.environ["KONZOLETO_LANG"] = "pl"      # asercje po polsku; popupy herdr wybierają język jak instalatory (TASK-22)
@@ -108,6 +110,7 @@ class Logika(unittest.TestCase):
         self.assertEqual(s("日本"), ("", []))
         self.assertEqual(s("spezo"), ("spezo", []))
         self.assertEqual(s("Mój")[1], [("ó", "o")])
+        self.assertEqual(s("a" * 39 + "-bcd")[0], "a" * 39)                # cut at 40 without a hanging hyphen
 
     def test_kontrola_nazwy(self):
         m = self.m
@@ -131,6 +134,52 @@ class Logika(unittest.TestCase):
         self.assertEqual(st.plik_projektu(), "zebra-dossier.toml")
         self.assertEqual(st.grupa(), "projects")
         self.assertEqual(st.ikonka(), "")
+
+    def test_the_file_of_a_subproject_stays_in_the_projects_directory(self):
+        st = self.m.Stan()
+        st.nazwa = "x"
+        st.kat = {"typ": "sub", "grupa": "projects", "rodzic_dir": self.home, "rodzic_nazwa": "../../Zła/nazwa", "etykieta": "z"}
+        self.assertEqual(st.plik_projektu(), "zlanazwa-x.toml")
+
+    def test_names_from_files_and_from_the_generator_are_cleaned(self):
+        home = make_home()
+        self.addCleanup(shutil.rmtree, home, True)
+        path = os.path.join(home, ".config/herdr/plugins/config/cloudmanic.herdr-plus/projects/bad.toml")
+        with open(path, "w") as f:
+            f.write('name = "a\\u001b]0;xb"\nworking_dir = "~/tools"\ngroup = "g\\u202eh"\n')
+        with open(os.path.join(home, ".local/bin/herdr-gen"), "w") as f:
+            f.write("#!/bin/sh\nprintf 'Here are your icons:\\n🐝\\n\\033[31m🐞\\n'\n")
+        m = load_module(home)
+        self.assertIn(("a]0;xb", "gh"), [(p["name"], p["group"]) for p in m.load_projects()])
+        gen = m.Gen("emoji", "x")
+        gen.t.join(10)
+        self.assertEqual(gen.wynik, ["🐝"])
+
+    def test_an_existing_directory_gets_no_backlog_without_the_program(self):
+        home = make_home()
+        self.addCleanup(shutil.rmtree, home, True)
+        os.remove(os.path.join(home, ".local/bin/backlog"))
+        m = load_module(home, PATH="/nonexistent")
+        ui = m.UI(m.Stan(istniejacy=True))
+        ui.ekran, ui.q = "kat", "istniejace"
+        ui.klawisz("enter")
+        self.assertEqual(ui.st.kat["dir"], os.path.join(home, "tools/istniejace"))
+        self.assertNotIn("backlog", ui.st.dodatki)
+
+    def test_no_polish_on_the_english_screens(self):
+        os.environ["KONZOLETO_LANG"] = "en"
+        self.addCleanup(os.environ.__setitem__, "KONZOLETO_LANG", "pl")
+        m = load_module(self.home)
+        for existing in (False, True):
+            ui = m.UI(m.Stan(istniejacy=existing))
+            ui.st.nazwa, ui.st.konta, ui.st.opis = "Mój", ["me", "you"], "opis"
+            ui.st.ikony = ["⚖️"]
+            ui.kol = [["one", "two"]]
+            ui.gen_nazw = object()
+            for name in ("form", "kat", "props", "dodatki", "card", "opis"):
+                ui.ekran = name
+                text = m.ANSI.sub("", ui.rysuj(100, 40)).replace("Mój", "").replace("ó → o", "").replace("opis", "")
+                self.assertNotRegex(text, "[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„]|wolna|konto|prywatne|szukaj|karta", (existing, name))
 
     def test_without_the_programs_and_files_from_outside_the_fields_are_gone(self):
         home = make_home()

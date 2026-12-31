@@ -30,6 +30,22 @@ koło	prompty	⬆/📦 commit	Zrób commit zmian z tej sesji, bez push.
 koło	prompty	→/🧭 co dalej?	Co jest następnym krokiem? Zaproponuj jeden i krótko uzasadnij.
 koło	prompty	×/❌ nie działa	Nie działa. Ustal przyczynę, zanim cokolwiek zmienisz.
 koło	prompty	◉/👀 sprawdź	Sprawdź aktualny stan i krótko powiedz, co widzisz.
+koło	prompty+X	☰/📋 co na mnie czeka?	Co czeka na moją decyzję? Po jednej sprawie, krótko, z rekomendacją.
+koło	prompty+X	T/👍 tak	tak
+koło	prompty+X	✦/✨ uporządkuj	Działa. Uporządkuj teraz to, co zmieniłeś, bez zmiany działania.
+koło	prompty+X	N/📝 zapisz ustalenia	Zapisz w notatkach projektu, co ustaliliśmy i co zostało do zrobienia.
+koło	prompty+X	↑/📤 commit i push	Zacommituj zmiany z tej sesji i wypchnij je.
+koło	prompty+X	☞/🧐 co rekomendujesz?	Co rekomendujesz? 2-3 zdania: która opcja, dlaczego i jaki ma koszt.
+koło	prompty+X	U/🔄 u mnie bez zmian	U mnie nic się nie zmieniło. Ustal, dlaczego zmiana nie dotarła, i napraw to.
+koło	prompty+X	R/🤖 zrób to za mnie	Zrób sam to, o co mnie prosisz, na ile się da. Powiedz, co zostaje dla mnie.
+koło	prompty+Y	⏳/⏳ jak idzie?	Jak idzie? Jedno zdanie.
+koło	prompty+Y	N/👎 nie	nie
+koło	prompty+Y	∀/🔁 to samo w reszcie	Działa. Zrób to samo w pozostałych miejscach, które tego potrzebują.
+koło	prompty+Y	☾/🌙 mogę zamknąć sesję?	Czy mogę zamknąć tę sesję? Tylko sprawdź: co jest niezapisane, niezacommitowane albo jeszcze działa.
+koło	prompty+Y	↶/🔙 cofnij	Cofnij swoją ostatnią zmianę, resztę zostaw bez zmian.
+koło	prompty+Y	⇒/👉 zrób to	Zrób to, co zarekomendowałeś.
+koło	prompty+Y	∵/🔎 najpierw przyczyna	Wyjaśnij najpierw przyczynę. Niczego jeszcze nie zmieniaj.
+koło	prompty+Y	D/🧾 pokaż dowód	Pokaż, jak to sprawdziłeś: co uruchomiłeś i co z tego wyszło.
 koło	komendy	M/🧠 /model (bez Entera)	/model…
 koło	komendy	C/🧳 /compact	/compact
 koło	komendy	↺/🔁 /resume	/resume
@@ -38,6 +54,15 @@ koło	komendy	∅/🧹 /clear (bez Entera)	/clear…
 koło	komendy	-
 koło	komendy	«/⏪ /rewind	/rewind
 koło	komendy	H/📖 /help	/help
+koło	komendy+X	O/🦉 /model opus	/model opus
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	X/🚪 /exit	/exit
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	U/📊 /usage	/usage
+koło	komendy+Y	S/🎻 /model sonnet	/model sonnet
 koło	praca	T/🧪 uruchom testy	Uruchom testy i napraw to, co nie przechodzi.
 koło	praca	-
 koło	praca	P/📐 plan bez kodu	Zaproponuj plan w kilku punktach, bez pisania kodu.

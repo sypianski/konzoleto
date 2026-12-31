@@ -19,6 +19,8 @@
 #                                                  on L4/R4, rado = mouse wheel from the left stick + tap of R2. `deck` installs
 #                                                  both unless --no-daemons is given; an installation from another source is never
 #                                                  replaced without --take-over
+#   bash install.sh skills [--uninstall]           optional skills for Claude Code from skills/ (delegate, decide, orchestrate), on the
+#                                                  machine where the agents run; `host` asks about them once (wspolne/skills.sh)
 #   bash install.sh art [--take-over] [--uninstall] Steam library artwork of the "konzoleto" shortcut (covers, hero, logo, icon
 #                                                  from art/; konsole-deck/steam-input/shortcut_art.py). `deck` installs it too;
 #                                                  images from another source are never replaced without --take-over
@@ -75,6 +77,8 @@ INS_T_POMOC='konzoleto — instalator. Jedno wejście dla obu stron układu:
   bash install.sh butiko [--uninstall]           Butiko (sklep z aplikacjami i aktualizacjami), z sumą SHA256; instaluje je też `deck`
                                                  (`deck --no-butiko` je pomija, a konzoleto aktualizuje wtedy ponowna komenda instalacji;
                                                  istniejące zostaje bez zmian)
+  bash install.sh skills [--uninstall]           skille dla Claude Code (delegate, decide, orchestrate; po angielsku) tam, gdzie działają
+                                                 agenci; `host` pyta o nie raz. Własne skille o tych nazwach zostają bez zmian
 
 Butiko (sklep na Decku) aktualizuje konzoleto przyciskiem „Aktualizuj”; instaluje je `deck` (bez: --no-butiko).
 Układ Steam Input wgrywa się tylko, gdy się zmienił, a restart Steama, którego wymaga, odkłada usługa konzoleto-uklad
@@ -122,6 +126,8 @@ INS_E_POMOC='konzoleto — installer. One entry point for both sides of the setu
   bash install.sh butiko [--uninstall]           Butiko (app store with updates), SHA256 checked; `deck` installs it too
                                                  (`deck --no-butiko` skips it, and then running the install command again updates
                                                  konzoleto; an existing one is left as it is)
+  bash install.sh skills [--uninstall]           skills for Claude Code (delegate, decide, orchestrate) on the machine where the agents
+                                                 run; `host` asks about them once. Your own skills with these names stay as they are
 
 Butiko (the store on the Deck) updates konzoleto with an "Update" button; `deck` installs it (without it: --no-butiko).
 The Steam Input layout is applied only when it has changed, and the Steam restart it needs is deferred by the
@@ -148,7 +154,7 @@ czy_steamos() { _zal_czy_steamos; }   # wspolne/zaleznosci.sh (KONZOLETO_OS_RELE
 
 # an installation made under the former technical name moves first; the clone may move with it
 move_former() { . "$HERE/wspolne/migrate.sh"; migrate_run "$HERE"; HERE=$(cd "$HERE" && pwd -P); }
-case $cel in salto|rado|art|tryb|herdr-lokalnie|polacz|czcionka|theme|motyw|steam-zgoda|diktilo|butiko) move_former ;; esac
+case $cel in salto|rado|art|tryb|herdr-lokalnie|polacz|czcionka|theme|motyw|steam-zgoda|diktilo|butiko|skills) move_former ;; esac
 
 case $cel in
   deck)
@@ -204,6 +210,10 @@ case $cel in
       bash "$HERE/daemons/$cel/install.sh" "${rest[@]+"${rest[@]}"}" || exit $?
     fi
     ;;
+  skills)
+    . "$HERE/wspolne/skills.sh"
+    skills_command "${rest[@]+"${rest[@]}"}" || exit $?
+    ;;
   diktilo|butiko)
     . "$HERE/wspolne/companions.sh"
     companion_command "$cel" "${rest[@]+"${rest[@]}"}" || exit $?
@@ -245,7 +255,7 @@ case $cel in
     ;;
   herdr-lokalnie)
     . "$HERE/wspolne/tryb.sh"
-    if [ "$uninstall" = 1 ]; then tryb_herdr_lokalnie --uninstall; else zal_sprawdz host || exit 1; tryb_herdr_lokalnie || exit 1; fi
+    if [ "$uninstall" = 1 ]; then tryb_herdr_lokalnie --uninstall; else ZAL_HERDR_COMES=1 zal_sprawdz host || exit 1; tryb_herdr_lokalnie || exit 1; fi
     ;;
   polacz)
     . "$HERE/wspolne/tryb.sh"

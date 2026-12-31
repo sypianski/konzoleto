@@ -200,3 +200,9 @@ else
   printf "$HI_T_GOTOWE\n" "$nowe" "$przepiete" "$ok" "$kopie" "$BINDIR"
   case ":$PATH:" in *":$BINDIR:"*) ;; *) printf "$HI_T_PATH\n" "$BINDIR" ;; esac
 fi
+
+# the optional skills for Claude Code (skills/): asked about once; the uninstallation takes back only our unchanged files
+if [ "$dry" != 1 ]; then
+  . "$HERE/../wspolne/skills.sh"
+  if [ "$tryb" = uninstall ]; then skills_remove; else skills_offer; fi
+fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pozycja „Link na Decku” z menu kontekstowego herdr (herdr-menu): ostatnie odnośniki http(s) z rozmowy
-# w bieżącym panelu (od najnowszego) w siatce herdr-tabmenu; wybrany idzie do ligilo (nowa karta w Vivaldi
-# na Decku, osobny komponent vivaldi-deck). Użycie: herdr-ligilo [PANE]
+# w bieżącym panelu (od najnowszego) w siatce herdr-tabmenu; wybrany otwiera herdr-wyslij
+# (przeglądarka na Decku albo hak open-link). Użycie: herdr-ligilo [PANE]
 # Źródło: herdr-rozmowa (zapis rozmowy Claude Code w panelu albo wyjście innego panelu).
 set -u
 
@@ -13,8 +13,8 @@ MAX=30
 # Interface texts: LIG_T_* in Polish, LIG_E_* in English; jezyk_wybierz copies the English ones when the language is en.
 LIG_T_NONE="Brak odnośników w tej rozmowie"
 LIG_E_NONE="No links in this conversation"
-LIG_T_TITLE="Link na Decku (Vivaldi)"
-LIG_E_TITLE="Link on the Deck (Vivaldi)"
+LIG_T_TITLE="Otwórz link na Decku"
+LIG_E_TITLE="Open a link on the Deck"
 LIG_T_VERB="otwórz"
 LIG_E_VERB="open"
 jezyk_wybierz LIG

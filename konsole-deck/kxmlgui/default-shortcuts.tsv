@@ -1,4 +1,4 @@
-# Default keyboard shortcuts of Konsole 25.04.3 (the version in KONSOLE_WERSJA), read from its source code:
+# Default keyboard shortcuts of Konsole 26.04.3 (the first version in KONSOLE_WERSJA), read from its source code:
 # src/MainWindow.cpp, src/ViewManager.cpp, src/session/SessionController.cpp, src/BookmarkMenu.cpp, src/Application.cpp,
 # src/plugins/{QuickCommands,SSHManager}/*.cpp, plus the standard shortcuts of KDE Frameworks 6 (KStandardShortcut, KXmlGuiWindow).
 # The test PadShortcuts (tests/test_pad_shortcuts.py) compares this table with every key chord the pad layouts send: a chord
@@ -35,6 +35,8 @@ konsole	focus-view-above	Ctrl+Shift+Up	only with split views
 konsole	focus-view-below	Ctrl+Shift+Down	only with split views
 konsole	focus-view-left	Ctrl+Shift+Left	only with split views
 konsole	focus-view-right	Ctrl+Shift+Right	only with split views
+konsole	focus-view-next	Ctrl+F11	only with split views; since 26.04
+konsole	focus-view-prev	Ctrl+Shift+F11	only with split views; since 26.04
 konsole	last-used-tab	Ctrl+Tab	only with several tabs
 konsole	last-used-tab-reverse	Ctrl+Shift+Tab	only with several tabs
 konsole	toggle-maximize-current-view	Ctrl+Shift+E	only with split views

@@ -4,7 +4,8 @@
 Day = the profile DeckLight (Tokyo Night Day), night = Deck (Tokyo Night). Open sessions get the profile over D-Bus
 (org.kde.konsole.Session.setProfile), new windows take DefaultProfile from konsolerc. sunilo.timer runs this every 10
 minutes; only what differs from the expected state is changed, because setProfile resets the settings of a session (for
-example an enlarged font). A new session or an overwritten konsolerc is therefore corrected as well.
+example an enlarged font). Only our two profiles are swapped for one another: a session or a DefaultProfile with any other
+profile is the user's choice and stays.
 
 What day means is one line in ~/.config/konzoleto/sunilo (no file = hours=07:00-19:00):
     hours=07:00-19:00         fixed hours, local time
@@ -16,7 +17,7 @@ ssh, herdr or kimi. tmux answers background queries (OSC 11) with what it saw wh
 to the background of the current scheme.
 
     sunilo.py            apply what differs
-    sunilo.py --force    apply always
+    sunilo.py --force    set our profile again even where it is right
     sunilo.py --show     print the setting and the current mode
     sunilo.py --check LINE   status 0 when LINE is a valid setting
 """
@@ -188,9 +189,11 @@ def announce_tmux(when):
 
 
 def apply(when, force=False):
-    """Sets the profile where it differs; returns the number of sessions switched."""
+    """Swaps our day and night profile where it is the wrong one; returns the number of sessions switched."""
     profile = PROFILES[when]
-    if force or default_profile() != profile:
+    ours = set(PROFILES.values())
+    default = default_profile()
+    if default in ours and (force or default != profile):
         run("kwriteconfig6", "--file", "konsolerc", "--group", "Desktop Entry", "--key", "DefaultProfile", profile + ".profile")
     switched = 0
     for svc in qdbus().split():
@@ -199,7 +202,8 @@ def apply(when, force=False):
         for path in qdbus(svc).split():
             if not path.startswith("/Sessions/"):
                 continue
-            if not force and qdbus(svc, path, "org.kde.konsole.Session.profile").strip() == profile:
+            current = qdbus(svc, path, "org.kde.konsole.Session.profile").strip()
+            if current not in ours or (current == profile and not force):
                 continue
             qdbus(svc, path, "org.kde.konsole.Session.setProfile", profile)
             announce(svc, path, when)

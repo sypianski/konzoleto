@@ -1,66 +1,93 @@
 #!/usr/bin/env python3
-"""Zamknij pane; jeśli layout był równy, wyrównaj po zamknięciu."""
-import json, os, socket, sys
+"""Zamknij pane; jeśli układ jego karty był równy, wyrównaj go po zamknięciu.
 
-PANE_ID = sys.argv[1] if len(sys.argv) > 1 else None
-if not PANE_ID:
-    print("Użycie: herdr-close-pane <pane_id>", file=sys.stderr)
-    sys.exit(1)
+The pane is always closed; reading and evening out the layout is an extra that may fail (an older herdr, a pane that is already
+gone). The layout is asked for by pane, not by focus: the pane to close may lie in another tab than the focused one."""
+import json
+import os
+import socket
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import konzoleto_sciezki  # noqa: E402
 
 SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
+TXT = konzoleto_sciezki.Teksty({
+    "usage": ("Użycie: herdr-close-pane <pane_id>", "Usage: herdr-close-pane <pane_id>"),
+    "failed": ("Nie udało się zamknąć panelu: %s", "Could not close the pane: %s"),
+})
+
 
 def call(method, params):
-    req = json.dumps({"id": "x", "method": method, "params": params}) + "\n"
+    """The result of one API call; OSError without an answer, RuntimeError when herdr answers with an error."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5)
         s.connect(SOCK)
-        s.sendall(req.encode())
-        chunks = []
-        while True:
+        s.sendall((json.dumps({"id": "close-pane", "method": method, "params": params}) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
             chunk = s.recv(65536)
             if not chunk:
                 break
-            chunks.append(chunk)
-            try:
-                return json.loads(b"".join(chunks))
-            except json.JSONDecodeError:
-                pass
+            data += chunk
+    try:
+        reply = json.loads(data)
+    except ValueError:
+        raise OSError("herdr: no answer") from None
+    if reply.get("error"):
+        error = reply["error"]
+        raise RuntimeError(error.get("message") or str(error) if isinstance(error, dict) else str(error))
+    return reply.get("result") or {}
 
-def count_leaves(node):
-    if node["type"] == "pane":
-        return 1
-    return count_leaves(node["first"]) + count_leaves(node["second"])
 
-def collect_splits(node, path, result):
+def leaves(node):
+    return [node.get("pane_id")] if node["type"] == "pane" else leaves(node["first"]) + leaves(node["second"])
+
+
+def splits(node, path=()):
+    """[(path, even ratio, current ratio)] of every split in the layout."""
     if node["type"] != "split":
-        return
-    left = count_leaves(node["first"])
-    right = count_leaves(node["second"])
-    result.append((path[:], left / (left + right), node["ratio"]))
-    collect_splits(node["first"],  path + [False], result)
-    collect_splits(node["second"], path + [True],  result)
+        return []
+    first, second = len(leaves(node["first"])), len(leaves(node["second"]))
+    return ([(list(path), first / (first + second), node["ratio"])]
+            + splits(node["first"], path + (False,)) + splits(node["second"], path + (True,)))
 
-def equalize(root):
-    splits = []
-    collect_splits(root, [], splits)
-    for path, expected_ratio, _ in splits:
-        call("layout.set_split_ratio", {"path": path, "ratio": expected_ratio})
 
-# Sprawdź równość przed zamknięciem
-resp = call("layout.export", {})
-root = resp["result"]["layout"]["root"]
+def layout(pane):
+    return call("layout.export", {"pane_id": pane})["layout"]["root"]
 
-was_equal = False
-if root["type"] == "split" and count_leaves(root) >= 3:
-    splits = []
-    collect_splits(root, [], splits)
-    was_equal = all(abs(actual - expected) < 0.02 for _, expected, actual in splits)
 
-# Zamknij pane
-call("pane.close", {"pane_id": PANE_ID})
+def neighbour_in_even_layout(pane):
+    """Another pane of the same tab when its three or more panes are evenly split, else None."""
+    try:
+        root = layout(pane)
+        others = [p for p in leaves(root) if p and p != pane]
+        if len(others) >= 2 and all(abs(ratio - even) < 0.02 for _, even, ratio in splits(root)):
+            return others[0]
+    except (OSError, RuntimeError, KeyError, TypeError):
+        pass
+    return None
 
-# Wyrównaj jeśli były równe i zostały >= 2 pane'y
-if was_equal:
-    resp2 = call("layout.export", {})
-    root2 = resp2["result"]["layout"]["root"]
-    if root2["type"] == "split":
-        equalize(root2)
+
+def main():
+    if len(sys.argv) < 2 or not sys.argv[1]:
+        print(TXT["usage"], file=sys.stderr)
+        return 1
+    pane = sys.argv[1]
+    stays = neighbour_in_even_layout(pane)
+    try:
+        call("pane.close", {"pane_id": pane})
+    except (OSError, RuntimeError) as e:
+        konzoleto_sciezki.say(TXT["failed"] % konzoleto_sciezki.clean(str(e)))
+        return 1
+    if stays:
+        try:
+            for path, even, _ in splits(layout(stays)):
+                call("layout.set_split_ratio", {"pane_id": stays, "path": path, "ratio": even})
+        except (OSError, RuntimeError, KeyError, TypeError):
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    konzoleto_sciezki.popup(main)

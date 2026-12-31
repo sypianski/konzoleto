@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Menu „narzędzia” pod przytrzymaniem L3 (ctrl+shift+f9 → herdr-menu narzędzia): jedna lista z tym, co w panelu da się teraz
-# zrobić, pod nagłówkami grup w formie czasownikowej (herdr-wybierak): „Otwórz w Vivaldi na Decku” (linki z rozmowy; linki aplikacji z link-apps.tsv nakładki
-# mają własne grupy „Otwórz w <aplikacja>”, format w herdr-ligilo), „Otwórz w KOReaderze” (PDF/EPUB), „Dodaj polecenie do schowka” (polecenia z odpowiedzi, bez wiodącego `!`). X zaznacza dowolne pozycje
+# zrobić, pod nagłówkami grup w formie czasownikowej (herdr-wybierak): „Otwórz w przeglądarce na Decku” (linki z rozmowy; linki aplikacji z link-apps.tsv nakładki
+# mają własne grupy „Otwórz w <aplikacja>”, format w herdr-ligilo), „Otwórz plik na Decku” (PDF/EPUB; tylko gdy jest czym: hak open-file albo herdr na tym Decku), „Dodaj polecenie do schowka” (polecenia z odpowiedzi, bez wiodącego `!`). X zaznacza dowolne pozycje
 # w różnych grupach, A wykonuje wszystkie zaznaczone (bez zaznaczenia: tę pod
 # kursorem). Puste grupy się nie pokazują. Każda grupa widzi najwyżej LIMIT pozycji, reszta za wierszem „+N starszych”
 # (Enter rozwija); pliki z katalogu panelu (nie z rozmowy) są ucięte do LIMIT_KAT. Wklej jest poza menu: R1 + X na padzie.
@@ -21,8 +21,8 @@ LIMIT_KAT=5
 # Interface texts: NAR_T_* in Polish, NAR_E_* in English; jezyk_wybierz copies the English ones when the language is en.
 NAR_T_APP_DECK="Otwórz w %s na Decku"
 NAR_E_APP_DECK="Open in %s on the Deck"
-NAR_T_LINKS_DECK="Otwórz w Vivaldi na Decku"
-NAR_E_LINKS_DECK="Open in Vivaldi on the Deck"
+NAR_T_LINKS_DECK="Otwórz w przeglądarce na Decku"
+NAR_E_LINKS_DECK="Open in the browser on the Deck"
 NAR_T_APP_MAC="Otwórz w %s na Macu"
 NAR_E_APP_MAC="Open in %s on the Mac"
 NAR_T_LINKS_MAC="Otwórz w przeglądarce na Macu"
@@ -31,8 +31,8 @@ NAR_T_APP_MACBOOK="Otwórz w %s na MacBooku"
 NAR_E_APP_MACBOOK="Open in %s on the MacBook"
 NAR_T_LINKS_MACBOOK="Otwórz w przeglądarce na MacBooku"
 NAR_E_LINKS_MACBOOK="Open in the browser on the MacBook"
-NAR_T_FILES="Otwórz w KOReaderze"
-NAR_E_FILES="Open in KOReader"
+NAR_T_FILES="Otwórz plik na Decku"
+NAR_E_FILES="Open a file on the Deck"
 NAR_T_COMMANDS="Dodaj polecenie do schowka"
 NAR_E_COMMANDS="Add a command to the clipboard"
 NAR_T_NONE="Nic do zrobienia: brak linków, plików i poleceń w tym panelu"
@@ -64,9 +64,9 @@ grupa() {  # grupa PLIK TYTUŁ PREFIKS [filtr awk na wiersz]
   printf '#=\t%s\t%s\n' "$2" "$LIMIT" >>"$lista"
   awk -F'\t' -v OFS='\t' -v p="$3" -v kat="$LIMIT_KAT" "${4:-1}"' { print "g", $2, p $3, $4 }' "$1" >>"$lista"
 }
-# Dokąd idą linki: przy Macu / MacBooku otwiera je tam `open` (herdr-wyslij), inaczej Deck (komandi-push --wykryj)
+# Dokąd idą linki: przy Macu / MacBooku otwiera je tam `open` (herdr-wyslij), inaczej Deck (hak link-target)
 where_app=$NAR_T_APP_DECK; gdzie_linki=$NAR_T_LINKS_DECK
-if read -r dev _ < <("$BIN/komandi-push" --wykryj 2>/dev/null); then
+if hook=$(konzoleto_hook link-target) && read -r dev _ < <("$hook" 2>/dev/null); then
   case "$dev" in
     mac) where_app=$NAR_T_APP_MAC; gdzie_linki=$NAR_T_LINKS_MAC ;;
     macbook) where_app=$NAR_T_APP_MACBOOK; gdzie_linki=$NAR_T_LINKS_MACBOOK ;;
@@ -98,7 +98,7 @@ logdir="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu"
 uzyto() {  # uzyto ETYKIETA AKCJA: wpis w dzienniku użycia jak dawniej (menu narzędzia), jeden na rodzaj wykonanej akcji
   [ "${HERDR_NARZEDZIA_SUCHO:-}" = 1 ] && return 0
   mkdir -p "$logdir" && printf '%s\tnarzędzia\tnarzędzia\t0\t1\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$1" "$2" \
-    "$(cat "${HERDR_URZADZENIE_STAN:-$HOME/.cache/herdr-urzadzenie.ostatnie}" 2>/dev/null)" >>"$logdir/usage.tsv"
+    "$(konzoleto_urzadzenie)" >>"$logdir/usage.tsv"
 }
 
 # w tle najpierw (popup może się zamknąć od razu), polecenia na końcu, bo mają bramkę potwierdzenia na ekranie

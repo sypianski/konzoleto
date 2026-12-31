@@ -72,6 +72,49 @@ def menu_list():
     return plik("menu.tsv", "HERDR_MENU_LIST")
 
 
+def skill_rows():
+    """Rows of skills-menu.tsv for the menu: [[tab, group, label, action], …]. The notes of the installer (wspolne/skills.sh)
+    decide, not the name alone: the user's own skill called e.g. "decide" may do something else. A skill of ours installed next
+    to it is started as /konzoleto-decide; the user's own one gets the row only when they chose that."""
+    notes = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "steamdeck", "skills")
+
+    def names(file, cut):
+        """Skills (directory names) whose SKILL.md is in this note and still exists."""
+        try:
+            with open(os.path.join(notes, file), encoding="utf-8") as f:
+                paths = [line.rstrip("\n")[cut:] for line in f]
+        except OSError:
+            return set()
+        return {os.path.basename(os.path.dirname(p)) for p in paths if p.endswith("/SKILL.md") and os.path.isfile(p)}
+
+    ours, own, out = names("installed.sha256", 66), names("own", 0), []      # 66 = the checksum and two spaces
+    if not ours and not own:
+        return []
+    with open(os.path.join(REPO_HERDR, "skills-menu.tsv"), encoding="utf-8") as f:
+        rows = [line.rstrip("\n").split("\t") for line in f if line.strip() and not line.startswith("#")]
+    for skill, *row in rows:
+        if "konzoleto-" + skill in ours:
+            out.append(row[:2] + [field.replace("/" + skill, "/konzoleto-" + skill) for field in row[2:]])
+        elif skill in ours or skill in own:
+            out.append(row)
+    return out
+
+
+def menu_lines(path):
+    """Lines of a menu list. The default lists of the repo also get the rows of the installed skills (skills-menu.tsv): a
+    wheel row replaces the first empty field of its set, a menu row goes to the end. Any other list comes back unchanged."""
+    lines = read_lines(path)
+    if os.path.realpath(path) not in [os.path.join(REPO_HERDR, n) for n in ("menu.tsv", "menu.en.tsv")]:
+        return lines
+    for tab, group, label, action in skill_rows():
+        row = "\t".join((tab, group, label, action))
+        if tab != "koło":
+            lines.append(row)
+        elif "\t".join((tab, group, "-")) in lines:
+            lines[lines.index("\t".join((tab, group, "-")))] = row
+    return lines
+
+
 def ikony_dla(lista):
     """menu-ikony.tsv next to the given list; when missing there (e.g. an own list without icons), by the usual order."""
     obok = os.path.join(os.path.dirname(os.path.abspath(lista)), "menu-ikony.tsv")
@@ -83,25 +126,94 @@ def usage_tsv():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "herdr-menu", "usage.tsv")
 
 
+USAGE_TAIL = 4 * 1024 * 1024        # the log only grows; this much of its end is years of use
+
+
+def usage_rows(path=None):
+    """[(epoch seconds, fields)] of the usage log, the last USAGE_TAIL bytes of it; lines without a time or too short are left out."""
+    from datetime import datetime
+    rows = []
+    try:
+        with open(path or usage_tsv(), "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - USAGE_TAIL))
+            if size > USAGE_TAIL:
+                f.readline()                                 # most likely cut in the middle
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return rows
+    for line in text.split("\n"):
+        fields = line.split("\t")
+        if len(fields) < 7:
+            continue
+        try:
+            rows.append((datetime.fromisoformat(fields[0]).timestamp(), fields))
+        except (ValueError, OverflowError, OSError):
+            continue
+    return rows
+
+
+# What must never reach the terminal from a file, a pane or a model: characters that drive it or reorder the text.
+UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def clean(text):
+    return UNSAFE.sub("", text)
+
+
+def read_lines(path):
+    """Lines of a text file edited by hand: a BOM, CRLF and bytes that are not UTF-8 are no reason to close the popup."""
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        return f.read().split("\n")
+
+
+def popup(main, *args):
+    """Runs the main() of a popup. An unexpected error leaves one sentence on the screen for a moment and the details in
+    errors.log next to the usage log; without that the window just vanishes and nobody knows why."""
+    import sys
+    try:
+        code = main(*args)
+    except Exception as e:                                                            # noqa: BLE001
+        import time
+        import traceback
+        log = os.path.join(os.path.dirname(usage_tsv()), "errors.log")
+        try:
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("%s %s\n%s" % (time.strftime("%Y-%m-%dT%H:%M:%S"), " ".join(sys.argv), traceback.format_exc()))
+        except OSError:
+            pass
+        text = ("Błąd w %s: %s (szczegóły: %s)" if jezyk() == "pl" else "Error in %s: %s (details: %s)") % (
+            os.path.basename(sys.argv[0]), clean(str(e) or type(e).__name__), log)
+        say(text)
+        code = 1
+    sys.exit(code)
+
+
+def say(text, seconds=2.5):
+    """A sentence for the person in front of the popup, long enough to read. The caller may have redirected stdout and
+    stderr, so it goes to the terminal; without a terminal (tests, a pipe) to stderr and without the pause."""
+    import sys
+    import time
+    try:
+        with open("/dev/tty", "w", encoding="utf-8") as tty:
+            tty.write(text + "\n")
+    except OSError:
+        print(text, file=sys.stderr)
+        return
+    time.sleep(seconds)
+
+
 def urzadzenie():
-    """Stan herdr-urzadzenie (deck, deck:pion, mac) albo pusto: 8. kolumna dziennika. Without a saved state herdr running on
-    the Deck itself (`install.sh tryb lokalnie`) counts as the Deck: nothing else would let the cheat sheet learn there."""
+    """Stan herdr-urzadzenie (deck, deck:pion, mac): 8. kolumna dziennika. Without a saved state nobody has set up the detection
+    (herdr-urzadzenie) and the entry counts as the Deck's: nothing else would let the cheat sheet learn."""
     try:
         with open(os.environ.get("HERDR_URZADZENIE_STAN") or os.path.expanduser("~/.cache/herdr-urzadzenie.ostatnie"),
                   encoding="utf-8") as f:
             state = f.read().strip()
     except OSError:
         state = ""
-    return state or ("deck" if local_mode() else "")
-
-
-def local_mode():
-    """herdr runs on the same device as the terminal window (the twin of konzoleto_local in sciezki.sh)."""
-    try:
-        with open(os.path.join(CONFIG, "tryb"), encoding="utf-8") as f:
-            return "".join(f.readline().split()) == "lokalnie"
-    except OSError:
-        return False
+    return state or "deck"
 
 
 def dziennik(menu, grupa, etykieta, akcja, kolumna=0, wiersz=1):

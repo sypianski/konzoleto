@@ -63,4 +63,10 @@
         <Action name="new-tab"/>
         <Action name="split-view"/>
     </ToolBar>
+    <!-- konzoleto: a Konsole shortcut that would take a key chord of the pad layout, switched off (empty shortcut).
+         The reason: default-shortcuts.tsv next to this file and the test PadShortcuts. Konsole before 26.04 has no such
+         action and ignores the entry. -->
+    <ActionProperties scheme="Default">
+        <Action name="focus-view-prev" shortcut=""/>
+    </ActionProperties>
 </gui>

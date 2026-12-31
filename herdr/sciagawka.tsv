@@ -1,5 +1,5 @@
-# sciagawka.tsv — ściągawka skrótów pada w Konsole na Decku: popup herdr-sciagawka (przytrzymane ≡ = F1; repo steamdeck:
-# decyzje PC-006, PC-008, PC-009 i wspolne/konstytucja-ui.md §2a–2c). Kolumny: sekcja<TAB>przycisk<TAB>opis<TAB>wiązania<TAB>licznik.
+# sciagawka.tsv — ściągawka skrótów pada w Konsole na Decku: popup herdr-sciagawka (przytrzymane ≡ = F1).
+# Kolumny: sekcja<TAB>przycisk<TAB>opis<TAB>wiązania<TAB>licznik.
 #   sekcja    zakładka (L1/R1, kolejność jak w pliku); „podstawy” = pasek podstaw nad zakładkami (zawsze widoczny);
 #             „-” = wiersz ukryty, tylko do sprawdzenia pokrycia układu (rezerwy, sama ściągawka)
 #   przycisk  zapis przycisku (z prawej w wierszu); jest też kluczem licznika nauki
@@ -10,7 +10,7 @@
 #               ŹRÓDŁO.WEJŚCIE.*                          wzorzec (fnmatch) bez sprawdzania klawiszy
 #               koło:ZESTAW                               zestaw zakładki „koło” w menu.tsv
 #               demon:NAZWA                               akcja demona z hidraw (poza Steam Input), np. rado
-#   licznik   nauka (PC-009): wzorce wpisów dziennika ~/.local/share/herdr-menu/usage.tsv, które są użyciem tego skrótu:
+#   licznik   nauka: wzorce wpisów dziennika ~/.local/share/herdr-menu/usage.tsv, które są użyciem tego skrótu:
 #               @menu-b          wybór w menu pod B (menu = grupa = kategoria menu.tsv)
 #               MENU/GRUPA       fnmatch na „menu/grupa” (koło/prompty*, narzędzia/*, zdarzenie/nowe-okno — „zdarzenie” piszą
 #                                same skrypty przez konzoleto_dziennik / konzoleto_sciezki.dziennik)

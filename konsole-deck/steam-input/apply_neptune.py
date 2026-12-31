@@ -61,6 +61,13 @@ templates = steam / "controller_base/templates"
 configs = steam / "steamapps/common/Steam Controller Configs"
 
 
+STEAM_RUNS = "Steam działa — przy wyjściu nadpisze te pliki z pamięci"
+
+
+def steam_runs():
+    return subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0
+
+
 def zgoda(klucz):
     """Zgoda użytkownika (wspolne/zgoda.sh): KONZOLETO_STEAM_ZGODA wygrywa z plikiem; brak decyzji = brak zgody."""
     env = {x.strip() for x in os.environ.get("KONZOLETO_STEAM_ZGODA", "").split(",")}
@@ -218,7 +225,7 @@ def restore_layouts(cfg):
             cc = config_section(root, f)
             found = [[now if k == key else k, v] for k, v in found]
             cc[:] = [e for e in cc if e[0] not in [k for k, _ in found]] + found
-            f.write_text(vdf.dumps(root))
+            vdf.write_file(f, vdf.dumps(root).encode())
         shutil.rmtree(d)
         print(f"  przywrócony własny układ skrótu „{now}”")
 
@@ -238,7 +245,7 @@ def patch(f, entries, tpl=TPL, autosave=()):
     cc += [[k, [["autosave", "1"]]] for k in autosave]
     if tpl:
         cc += [[k, [["template", tpl]]] for k in entries if k not in autosave]
-    f.write_text(vdf.dumps(root))
+    vdf.write_file(f, vdf.dumps(root).encode())
     print(f"  configset: {f.name}")
 
 
@@ -302,11 +309,9 @@ def osk_toggle(name="basicui_neptune.vdf"):
     bak = base.with_name(base.name + ".konsole-bak")
     if data.count(OSK_START) or not bak.exists():   # czysty build (Steam go właśnie przywrócił) → świeża kopia
         shutil.copy2(base, bak)
-    st = base.stat()
     out = osk_add_release(data.replace(OSK_START, OSK_BACK))
     assert len(out) == len(data)
-    base.write_bytes(out)
-    os.utime(base, ns=(st.st_atime_ns, st.st_mtime_ns))
+    vdf.write_file(base, out, keep_times=True)
     print(f"  {base.name}: ≡ w zestawie Keyboard = B przy puszczeniu (chowa klawiaturę); kopia {bak.name}")
 
 
@@ -346,11 +351,10 @@ def osk_dpad():
         return
     assert len(out) == len(data)
     bak = base.with_name(base.name + ".konsole-bak")
-    if not bak.exists():
+    # our patches keep the time of the file, so an unpatched file with another time is a newer build than the copy
+    if not bak.exists() or (OSK_SYGNATURA not in data and bak.stat().st_mtime_ns != base.stat().st_mtime_ns):
         shutil.copy2(base, bak)
-    st = base.stat()
-    base.write_bytes(out)
-    os.utime(base, ns=(st.st_atime_ns, st.st_mtime_ns))
+    vdf.write_file(base, out, keep_times=True)
     print(f"  {base.name}: D-pad w zestawie Keyboard = strzałki jak w Konsole")
 
 
@@ -456,9 +460,7 @@ def osk_qmark():
     # Bieżący plik to nietknięty build. Kopia z poprzedniego buildu (Steam zaktualizował plik po naszej poprawce)
     # byłaby nieaktualna i cofnięcie jej przywróciłoby stary kod, więc odświeżamy ją zawsze.
     shutil.copy2(base, bak)
-    st = base.stat()
-    base.write_bytes(out)
-    os.utime(base, ns=(st.st_atime_ns, st.st_mtime_ns))
+    vdf.write_file(base, out, keep_times=True)
     print(f"  {base.name}: klawisz „Wklej” (Ctrl+Shift+V) w dolnym rzędzie klawiatury ekranowej (zamiast „?”); kopia {bak.name}")
 
 
@@ -475,11 +477,13 @@ def osk_top(userdir):
     bak = f.with_name(f.name + BAK)
     if not bak.exists():
         shutil.copy2(f, bak)
-    f.write_bytes(new.encode("utf-8"))
+    vdf.write_file(f, new.encode("utf-8"))
     print(f"  {OSK_LOCATION_KEY} = {OSK_LOCATION} ({f})")
 
 
 def main():
+    if steam_runs():
+        sys.exit(f"✗ {STEAM_RUNS}; nic nie zmieniam (układ wgrywa uklad.sh przy zamkniętym Steamie).")
     src = HERE / TPL
     if not src.exists():
         sys.exit(f"brak {src}")
@@ -551,6 +555,9 @@ def main():
                     patch(f, entries, pad_tpls[typ])
 
     for acc in accounts:
+        if steam_runs():             # Game Mode starts Steam again by itself: what is written from now on would be lost
+            failed.append(f"konto {acc.name} i dalsze: {STEAM_RUNS}")
+            break
         for shortcut in SHORTCUTS:
             attempt(f"konto {acc.name}, {shortcut}", serve, acc, shortcut)
         if latki:
@@ -614,7 +621,7 @@ def cofnij_latki():
             # our patches keep the size and the time of the file, so the same time means the same build
             nasz = (OSK_SYGNATURA if f.suffix == ".vdf" else JS_SYGNATURA) in data or f.stat().st_mtime_ns == bak.stat().st_mtime_ns
             if nasz and len(data) == bak.stat().st_size and data != bak.read_bytes():
-                shutil.copy2(bak, f)
+                vdf.write_file(f, bak.read_bytes(), keep_times=True)
                 print(f"  przywrócono z kopii: {f.name}")
         bak.unlink()
         print(f"  usunięta kopia: {bak.name}")
@@ -632,7 +639,7 @@ def usun_wpisy(f, entries):
     cc[:] = [e for e in cc if e[0] not in entries]
     if len(cc) == przed:
         return False
-    f.write_text(vdf.dumps(root))
+    vdf.write_file(f, vdf.dumps(root).encode())
     print(f"  configset bez układu Konsole: {f.name}")
     return True
 
@@ -690,7 +697,7 @@ def usun_uklad():
             text = lc.read_bytes().decode("utf-8")
             if stary:
                 text = re.sub(r'("%s"\s+)"[^\n]*"' % OSK_LOCATION_KEY, lambda m: m.group(1) + stary.group(1), text, count=1)
-                lc.write_bytes(text.encode("utf-8"))
+                vdf.write_file(lc, text.encode("utf-8"))
                 print(f"  {OSK_LOCATION_KEY} przywrócone z kopii ({lc.name})")
             lc_bak.unlink()
     for tpl in ours:
@@ -699,7 +706,7 @@ def usun_uklad():
 
 
 def usun():
-    if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0:
+    if steam_runs():
         sys.exit("✗ Steam działa — przy wyjściu nadpisze configsety z pamięci. Zamknij Steama i uruchom odinstalowanie ponownie.")
     if not steam.is_dir():
         print("brak Steama — nic do zrobienia")

@@ -59,6 +59,8 @@ DMN_T_PAD_NO_ACCESS='ten użytkownik nie może czytać pada (%s). Demon się zai
 DMN_T_PAD_NONE='(Nie widzę wbudowanego kontrolera Steam Decka: demon będzie na niego czekał.)'
 DMN_T_RUNNING='%s działa — log: journalctl --user -u %s -f'
 DMN_T_NOT_STARTED='pliki %s są na miejscu, ale usługi nie udało się włączyć (brak sesji systemd użytkownika, np. przez ssh?). Włącz ją w terminalu na Decku: systemctl --user enable --now %s.service'
+DMN_T_CRASHED='pliki %s są na miejscu, ale usługa zaraz po starcie przestała działać. Co się stało: journalctl --user -u %s -n 30'
+DMN_T_OLDER_COPY='  wcześniejsza kopia zostaje w: %s'
 DMN_T_NO_CONSENT='salto przełącza aplikacje, ale bez zgody „debug” nie mówi interfejsowi Steama, która jest na wierzchu: po przełączeniu L4/R4 klawiatura ekranowa (≡, Steam + X) może trafić do poprzedniej aplikacji. Zgodę dasz albo cofniesz: bash %s/install.sh steam-zgoda'
 DMN_T_SETTINGS='  ustawienia z nakładki: %s'
 DMN_T_UN_FOREIGN='%s nie został zainstalowany przez konzoleto — nie ruszam go (odinstaluj go tam, skąd pochodzi).'
@@ -91,6 +93,8 @@ DMN_E_PAD_NO_ACCESS='this user cannot read the pad (%s). The daemon will be inst
 DMN_E_PAD_NONE='(No built-in Steam Deck controller found: the daemon will wait for it.)'
 DMN_E_RUNNING='%s is running — log: journalctl --user -u %s -f'
 DMN_E_NOT_STARTED='the files of %s are in place, but the service could not be enabled (no systemd user session, e.g. over ssh?). Enable it in a terminal on the Deck: systemctl --user enable --now %s.service'
+DMN_E_CRASHED='the files of %s are in place, but the service stopped right after it started. To see why: journalctl --user -u %s -n 30'
+DMN_E_OLDER_COPY='  the earlier backup stays in: %s'
 DMN_E_NO_CONSENT='salto switches apps, but without the consent "debug" it does not tell the Steam interface which one is on top: after switching with L4/R4 the on-screen keyboard (≡, Steam + X) may land in the previous app. To give or withdraw the consent: bash %s/install.sh steam-zgoda'
 DMN_E_SETTINGS='  settings from the overlay: %s'
 DMN_E_UN_FOREIGN='%s was not installed by konzoleto — leaving it alone (uninstall it where it came from).'
@@ -134,9 +138,11 @@ _dmn_norm() { realpath -ms "$1" 2>/dev/null || printf '%s\n' "$1"; }
 # _dmn_listed NAME FILE — FILE is on the list of files konzoleto installed for NAME
 _dmn_listed() { grep -qxF "$(_dmn_norm "$2")" "$(_dmn_state "$1")/pliki" 2>/dev/null; }
 
-# _dmn_unchanged NAME FILE — FILE still has the content konzoleto wrote there (no record of it = nothing to compare)
+# _dmn_unchanged NAME FILE — FILE still has the content konzoleto wrote there (no record of it = nothing to compare). The
+# content this repo has now counts too: an update may have been interrupted between the file and its record.
 _dmn_unchanged() {
   local sums want="" h p
+  cmp -s "$2" "$DAEMON_REPO/daemons/$1/${2##*/}" && return 0
   sums=$(_dmn_state "$1")/installed.sha256
   [ -f "$sums" ] || return 0
   while IFS=$'\t' read -r h p; do [ "$p" = "$(_dmn_norm "$2")" ] && want=$h; done < "$sums"
@@ -224,8 +230,15 @@ _dmn_pad_check() {
 # What kopia.sh needs before a foreign installation is replaced: it is stopped, and everything that says "these files are
 # mine" on its side is put where removal can bring it back from.
 _dmn_take_over() {
-  local n=$1 legacy f old
+  local n=$1 legacy f old older
   legacy=$(daemon_legacy_id "$n")
+  # which of its services started by themselves: removal switches exactly these on again
+  if [ ! -e "$STAN/units-before" ]; then
+    mkdir -p "$STAN"
+    for f in "$n" "$legacy"; do
+      if [ -e "$HOME/.config/systemd/user/$f.service" ] && _dmn_systemctl is-enabled "$f.service" >/dev/null; then echo "$f"; fi
+    done > "$STAN/units-before"
+  fi
   _dmn_systemctl disable --now "$legacy.service" || true
   _dmn_systemctl stop "$n.service" || true
   mkdir -p "$STAN"
@@ -234,6 +247,14 @@ _dmn_take_over() {
     if [ -e "$f" ] && _dmn_listed "$n" "$f" && ! _dmn_unchanged "$n" "$f"; then
       grep -vxF "$(_dmn_norm "$f")" "$STAN/pliki" > "$STAN/pliki.new" || true
       mv -f "$STAN/pliki.new" "$STAN/pliki"
+      # a second take-over: what is there now comes back on removal; the backup of the first one is kept outside $STAN
+      old=$STAN/kopia$(_dmn_norm "$f")
+      if [ -e "$old" ] || [ -L "$old" ]; then
+        older=${XDG_STATE_HOME:-$HOME/.local/state}/konzoleto/daemon-copies/$(date +%Y%m%d-%H%M%S)
+        mkdir -p "$older"
+        mv "$old" "$older/${f##*/}"
+        printf "$DMN_T_OLDER_COPY\n" "$older/${f##*/}"
+      fi
     fi
   done
   # the unit under the old name: backed up and taken out of systemd's sight (removal puts it back)
@@ -255,6 +276,7 @@ _dmn_take_over() {
 _dmn_record_sums() {
   local n=$1 f
   for f in "$(_dmn_bin "$n")" "$(_dmn_unit "$n")"; do
+    [ -f "$f" ] || continue
     printf '%s\t%s\n' "$(_dmn_sum "$f")" "$(_dmn_norm "$f")"
   done > "$STAN/installed.sha256"
 }
@@ -310,6 +332,7 @@ daemon_install() {
   fi
   wstaw 755 "$src/$n.py" "$(_dmn_bin "$n")"
   wstaw 644 "$src/$n.service" "$(_dmn_unit "$n")"
+  _dmn_record_sums "$n"          # at once: files without a matching record would count as somebody else's
   priv=${KONZOLETO_PRIVATE_DIR:-$DAEMON_REPO/private}/$n.toml
   over=$(_dmn_overlay "$n")
   if [ -f "$priv" ]; then
@@ -320,14 +343,15 @@ daemon_install() {
     grep -vxF "$(_dmn_norm "$over")" "$STAN/pliki" > "$STAN/pliki.new" || true
     mv -f "$STAN/pliki.new" "$STAN/pliki"
   fi
-  _dmn_record_sums "$n"
 
   # 4. the flag of Steam's remote debugging, only with the consent
   if [ "$n" = salto ] && zgoda_tak debug; then zgoda_flaga_zaloz; fi
 
   # 5. the service
   if _dmn_systemctl daemon-reload && _dmn_systemctl enable "$n.service" && _dmn_systemctl restart "$n.service"; then
-    printf "$DMN_T_RUNNING\n" "$n" "$n"
+    sleep "${KONZOLETO_DAEMON_SETTLE:-1.5}"          # `restart` succeeds as soon as the program starts, even one that ends at once
+    if _dmn_systemctl is-active --quiet "$n.service"; then printf "$DMN_T_RUNNING\n" "$n" "$n"
+    else warn "$(printf "$DMN_T_CRASHED" "$n" "$n")"; fi
   else
     warn "$(printf "$DMN_T_NOT_STARTED" "$n" "$n")"
   fi
@@ -337,9 +361,22 @@ daemon_install() {
 }
 
 # --- removal -------------------------------------------------------------------------------------------------------------
+# _dmn_drop_marker NAME — Butiko's "installed at this commit" for a daemon installed from this repo (its entry points here, or
+# the commit is in this clone); without it the store would go on offering updates of something that is gone
+_dmn_drop_marker() {
+  local id mark commit
+  id=$(daemon_legacy_id "$1"); mark=$HOME/.local/state/butiko/$id
+  [ -f "$mark.commit" ] || return 0
+  if ! grep -qsE '^path[[:space:]]*=[[:space:]]*"~/src/kon[sz]oleto"' "$HOME/.config/butiko/apps.d/$id.toml"; then
+    commit=$(head -n 1 "$mark.commit")
+    [[ $commit =~ ^[0-9a-f]+$ ]] && git -C "$DAEMON_REPO" cat-file -e "$commit^{commit}" 2>/dev/null || return 0
+  fi
+  rm -f "$mark.commit" "$mark.failed" "$mark.skip"
+}
+
 # daemon_uninstall NAME — only an installation made by daemon_install; what it replaced comes back from the backup
 daemon_uninstall() {
-  local n=${1:-} d target without
+  local n=${1:-} d target without units restored=0
   daemon_known "$n" || die "$(printf "$DMN_T_UNKNOWN" "$n" "$DAEMON_NAMES")"
   if ! daemon_ours "$n"; then
     if daemon_foreign "$n" >/dev/null; then printf "$DMN_T_UN_FOREIGN\n" "$n"; else printf "$DMN_T_UN_NONE\n" "$n"; fi
@@ -362,11 +399,19 @@ daemon_uninstall() {
     target=$(_dmn_state_root)/${d##*/}
     [ -e "$target" ] || mv "$d" "$target"
   done
+  units=$n                                              # a take-over from before `units-before` was kept
+  [ -f "$STAN/units-before" ] && units=$(cat "$STAN/units-before")
   zdejmij_wszystko
+  _dmn_drop_marker "$n"
   _dmn_systemctl daemon-reload || true
-  if [ -f "$(_dmn_unit "$n")" ]; then                  # the previous installation came back from the backup
-    _dmn_systemctl enable "$n.service" || true
-    _dmn_systemctl restart "$n.service" || true
+  for d in "$n" "$(daemon_legacy_id "$n")"; do          # the previous installation came back from the backup
+    [ -f "$HOME/.config/systemd/user/$d.service" ] || continue
+    restored=1
+    grep -qxF "$d" <<<"$units" || continue
+    _dmn_systemctl enable "$d.service" || true
+    _dmn_systemctl restart "$d.service" || true
+  done
+  if [ "$restored" = 1 ]; then
     printf "$DMN_T_UN_RESTORED\n" "$n"
   else
     if [ "$n" = salto ]; then                           # the remembered order of apps is the daemon's own data

@@ -83,7 +83,7 @@ in the log (`journalctl --user -u salto`):
 | `[apps]` | `konsole = { r2 = true, rate_max = 35.0 }` | the whole list of apps the wheel works in: window class (its start, lower case) → whether R2 is needed and the top pace in notches/s |
 | `tap_key` | `"ctrl+alt+l"` | the key sent on a tap of R2 (an `xdotool` name); `""` = no jump |
 | `tap_app` | `"konsole"` | the window class the tap works in |
-| `dead`, `dead_off`, `full`, `rate_min`, `gamma`, `tap_max` | constants in `rado.py` | tuning of the stick and of the tap time |
+| `dead`, `dead_off`, `full`, `rate_min`, `gamma`, `tap_max` | constants in `rado.py` | tuning of the stick and of the tap time (`RADO_DEBUG=1` in the environment of the service logs how long each press of R2 lasted) |
 
 Environment variables of the service: `SALTO_CONFIG` / `RADO_CONFIG` (one settings file instead of the above),
 `SALTO_DISPLAY` (gamescope's X display, `:0` by default), `SALTO_CEF` (the remote debugging address, `127.0.0.1:8080`

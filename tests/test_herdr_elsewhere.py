@@ -51,7 +51,7 @@ class Elsewhere(Home):
         self.env["HERDR_ICON_MAP"] = ""
         self.assertEqual(self.py(ask), "''")
 
-    def test_local_herdr_counts_as_the_deck(self):
+    def test_without_a_saved_state_the_entry_counts_as_the_deck(self):
         bash = '. "%s/lib/sciezki.sh"; konzoleto_urzadzenie' % HERDR
 
         def both():
@@ -60,7 +60,7 @@ class Elsewhere(Home):
             self.assertEqual(r.stdout.strip(), self.py("print(k.urzadzenie())"))
             return r.stdout.strip()
 
-        self.assertEqual(both(), "")
+        self.assertEqual(both(), "deck")                    # nobody set up the detection: the cheat sheet still learns
         self.write(".config/konzoleto/tryb", "lokalnie\n")
         self.assertEqual(both(), "deck")
         self.write(".cache/herdr-urzadzenie.ostatnie", "mac")

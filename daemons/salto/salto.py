@@ -57,6 +57,13 @@ DEBOUNCE = 0.3                 # s; chroni przed podwójnym przełączeniem przy
 SHORT_HOLD = 0.12              # s; tyle trzeba przytrzymać L4/R4, żeby przełączyć (muśnięcie nie liczy się)
 ORDER_FILE = os.path.expanduser("~/.local/state/salto/order.json")  # zapamiętana kolejność appid-ów
 TICK = 2.0                     # s; co tyle kolejność aplikacji i pozycja kursora
+SETTLE = 10.0                  # s after a change of app in which the pointer is checked at every TICK, whatever the app is
+PARK_EVERY = 10.0              # s between checks of the pointer later on (in Konsole with herdr still at every TICK)
+CEF_EVERY = 30.0               # s between checks of our additions in the Steam interface while the app stays the same
+REST = 0.015                   # s of sleep between reads while no button waits for SHORT_HOLD (it may lengthen that hold);
+                               # the Deck sends 250 reports/s and hidraw keeps 64 of them (0.25 s), so nothing is lost and
+                               # the processor may sleep
+CRASH_PAUSE = 2.0              # s before the loop starts again after an unexpected error (doubled up to 30)
 APP_DISPLAY = ":1"             # X aplikacji w gamescope (:0 to Steam)
 PARK = (0.75, 0.5)             # gdzie odłożyć kursor (ułamek szerokości, wysokości): prawo od paska herdr
 SIDEBAR = 0.32                 # ułamek szerokości zajęty przez pasek herdr w Konsole (37 z 126 kolumn ≈ 0,30 + margines)
@@ -79,6 +86,7 @@ EV_SIZE = struct.calcsize("llHHi")   # struct input_event: timeval (2×long), ty
 # Consent to use Steam's CEF remote debugging: the line `debug=tak` in this file (written by the konzoleto installer,
 # `bash install.sh steam-zgoda`). Read on every use, so withdrawing the consent works without restarting the daemon.
 CONSENT_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "konzoleto", "zgoda-steam")
+MODE_FILE = os.path.join(os.path.dirname(CONSENT_FILE), "tryb")    # where herdr runs: lokalnie | ssh | brak (wspolne/tryb.sh)
 
 
 def log(*a):
@@ -153,7 +161,7 @@ def cef_allowed():
             for line in f:
                 if line.startswith("debug="):
                     value = "".join(line.split("=", 1)[1].split())
-    except OSError:
+    except (OSError, ValueError):
         return False
     return value == "tak"
 
@@ -203,21 +211,25 @@ def save_order(memory):
         log(f"nie zapisano kolejności: {e}")
 
 
-def root_prop(name):
-    """Wartości CARDINAL właściwości root okna gamescope albo None, gdy gamescope nie ma."""
+def root_props(*names):
+    """{nazwa: wartości CARDINAL} właściwości root okna gamescope (jeden xprop na wszystkie); bez gamescope pusto."""
     try:
-        out = subprocess.run(["xprop", "-root", name], capture_output=True, text=True, timeout=3,
+        out = subprocess.run(["xprop", "-root", *names], capture_output=True, text=True, timeout=3,
                              env={**os.environ, "DISPLAY": DISPLAY}).stdout
     except (OSError, subprocess.SubprocessError):
-        return None
-    if "=" not in out:
-        return None
-    return [int(v) for v in out.split("=", 1)[1].replace(",", " ").split() if v.isdigit()]
+        return {}
+    found = {}
+    for line in out.splitlines():
+        name, eq, values = line.partition("=")
+        if eq:
+            found[name.split("(")[0].strip()] = [int(v) for v in values.replace(",", " ").split() if v.isdigit()]
+    return found
 
 
 def snapshot():
     """(aplikacje do przełączania, aplikacja z fokusem) albo (None, None) poza trybem gry."""
-    apps, focused = root_prop("GAMESCOPE_FOCUSABLE_APPS"), root_prop("GAMESCOPE_FOCUSED_APP")
+    props = root_props("GAMESCOPE_FOCUSABLE_APPS", "GAMESCOPE_FOCUSED_APP")
+    apps, focused = props.get("GAMESCOPE_FOCUSABLE_APPS"), props.get("GAMESCOPE_FOCUSED_APP")
     if apps is None:
         return None, None
     return [a for a in apps if a != STEAM_UI], focused[0] if focused else None
@@ -230,10 +242,14 @@ def baselayer_order(current, target):
 
 def switch(appid):
     """Wysuwa uruchomioną aplikację na wierzch — tak jak robi to Steam, bez uruchamiania czegokolwiek."""
-    value = ", ".join(str(a) for a in baselayer_order(root_prop(BASELAYER) or [], appid))
-    subprocess.run(["xprop", "-root", "-f", BASELAYER, "32c", "-set", BASELAYER, value],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
-                   env={**os.environ, "DISPLAY": DISPLAY})
+    value = ", ".join(str(a) for a in baselayer_order(root_props(BASELAYER).get(BASELAYER) or [], appid))
+    try:
+        subprocess.run(["xprop", "-root", "-f", BASELAYER, "32c", "-set", BASELAYER, value],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
+                       env={**os.environ, "DISPLAY": DISPLAY})
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"xprop: {e}")
+        return
     steam_ui(appid, switched=True)
 
 
@@ -300,7 +316,7 @@ def cef_eval(expr):
         return None
 
 
-# Doinstalowywane w interfejsie Steama (znika przy każdym jego przeładowaniu, więc sprawdzamy co TICK):
+# Doinstalowywane w interfejsie Steama (znika przy każdym jego przeładowaniu, więc sprawdzamy co CEF_EVERY):
 # - pozycja klawiatury ekranowej per aplikacja: Steam ustawia ją raz, przy montowaniu klawiatury
 #   (InitKeyboardLocation ← „Pozycja początkowa"), więc ustawiamy ją sami przy każdym pokazaniu;
 # - ≡ z nAppID innym niż aplikacja na wierzchu: Steam Input potrafi przypisać ≡ w Vivaldi do Konsole (bez
@@ -377,17 +393,30 @@ def xdotool(*args):
                           env={**os.environ, "DISPLAY": APP_DISPLAY}).stdout
 
 
+def herdr_unused():
+    """True when the user told the installer that there is no herdr (`install.sh tryb brak`): then there is no sidebar."""
+    try:
+        with open(MODE_FILE) as f:
+            return f.readline().strip() == "brak"
+    except (OSError, ValueError):
+        return False
+
+
 def park_pointer(switched=False):
+    """Moves the pointer when park_target says so. True when Konsole is on top and its sidebar needs further watching."""
+    konsole = False
     try:
         pos = dict(kv.split("=", 1) for kv in xdotool("getmouselocation", "--shell").split())
         w, h = map(int, xdotool("getdisplaygeometry").split())
         konsole = xdotool("getwindowfocus", "getwindowclassname").strip().lower() == "konsole"
+        konsole = konsole and SIDEBAR > 0 and not herdr_unused()
         target = park_target(int(pos["X"]), int(pos["Y"]), w, h, switched, konsole)
+        if target:
+            xdotool("mousemove", *map(str, target))
+            log(f"kursor z ({pos['X']},{pos['Y']}) ->", target, "(zmiana aplikacji)" if switched else "")
     except (OSError, subprocess.SubprocessError, KeyError, ValueError):
-        return
-    if target:
-        xdotool("mousemove", *map(str, target))
-        log(f"kursor z ({pos['X']},{pos['Y']}) ->", target, "(zmiana aplikacji)" if switched else "")
+        pass
+    return konsole
 
 
 def open_deck():
@@ -486,82 +515,126 @@ def pad_state(data, state, now):
     return state
 
 
+class Chores:
+    """What salto does by the clock rather than on a button. A game must not pay for it: the pointer and the Steam interface
+    are touched when the app on top changes, and afterwards only as often as they need."""
+
+    def __init__(self):
+        self.seen, self.changed, self.synced, self.parked, self.konsole = None, *[float("-inf")] * 3, False
+
+    def run(self, now, apps, focused):
+        switched = focused != self.seen
+        if switched:
+            self.changed, self.konsole = now, False
+        if apps and focused in apps:
+            # after a change the window of the app may come up late; later only Konsole needs close watching (the herdr sidebar)
+            if self.konsole or now - self.changed < SETTLE or now - self.parked >= PARK_EVERY:
+                self.parked = now
+                self.konsole = park_pointer(switched=switched and self.seen is not None)
+            if switched or now - self.synced >= CEF_EVERY:   # sync też po starcie demona i zmianach spoza łopatek
+                self.synced = now
+                steam_ui(focused, switched=switched)
+        self.seen = focused
+
+
 def serve():
-    fd, paddles, memory, last, tick, seen = None, {}, load_order(), 0.0, 0.0, None
+    """The daemon's loop; an error in it closes the pads and goes to run_forever()."""
+    fd, paddles, memory, last, tick = None, {}, load_order(), float("-inf"), 0.0
+    chores = Chores()
     pads = {}                                                       # ścieżka evdev -> [fd, stan C/Z jak w `paddles`]
-    while True:
-        if time.time() >= tick:
-            # zegar, nie brak danych z pada: Deck nadaje raporty bez przerwy, select prawie nigdy nie czeka
-            tick = time.time() + TICK
-            apps, focused = snapshot()
-            remembered = remember(memory, apps or [])
-            if remembered != memory:
-                memory = remembered
-                save_order(memory)
-            if apps and focused in apps:
-                park_pointer(switched=seen is not None and focused != seen)
-                steam_ui(focused, switched=focused != seen)  # sync też po starcie demona i zmianach spoza łopatek
-            seen = focused
-            for path, pfd in open_pads(pads).items():               # pad wraca po ponownym połączeniu bluetooth
-                pads[path] = [pfd, {}]
-                log(f"pad: {path} ({EXT_PAD})")
-        if fd is None:
-            fd = open_deck()
-            if fd is None and not pads:
-                time.sleep(TICK)
-                continue
-            if fd is not None:
-                log("pad: kontroler Decka")
-        pending = [paddles] + [p[1] for p in pads.values()]
-        wait = SHORT_HOLD / 4 if any(not v[1] for st in pending for v in st.values()) else TICK   # trzymany przycisk: sprawdzaj próg
-        ready = select.select(([fd] if fd is not None else []) + [p[0] for p in pads.values()], [], [], wait)[0]
-        actions = []
-        if fd in ready:
-            chunks = []
-            try:
-                for _ in range(2048):                   # ok. 250 raportów/s, hidraw oddaje jeden na read()
-                    chunks.append(os.read(fd, 64))
-            except BlockingIOError:
-                pass
-            except OSError:
-                log("pad odłączony: kontroler Decka")
-                os.close(fd)
-                fd, paddles = None, {}
+    try:
+        while True:
+            if time.monotonic() >= tick:
+                # zegar, nie brak danych z pada: Deck nadaje raporty bez przerwy, select prawie nigdy nie czeka
+                tick = time.monotonic() + TICK
+                apps, focused = snapshot()
+                remembered = remember(memory, apps or [])
+                if remembered != memory:
+                    memory = remembered
+                    save_order(memory)
+                chores.run(time.monotonic(), apps, focused)
+                for path, pfd in open_pads(pads).items():               # pad wraca po ponownym połączeniu bluetooth
+                    pads[path] = [pfd, {}]
+                    log(f"pad: {path} ({EXT_PAD})")
+            if fd is None:
+                fd = open_deck()
+                if fd is None and not pads:
+                    time.sleep(TICK)
+                    continue
+                if fd is not None:
+                    log("pad: kontroler Decka")
+            pending = [paddles] + [p[1] for p in pads.values()]
+            waiting = any(not v[1] for st in pending for v in st.values())
+            if not waiting:
+                time.sleep(REST)
+            wait = SHORT_HOLD / 4 if waiting else TICK              # trzymany przycisk: sprawdzaj próg
+            ready = select.select(([fd] if fd is not None else []) + [p[0] for p in pads.values()], [], [], wait)[0]
+            actions = []
+            if fd in ready:
                 chunks = []
-            paddles = paddle_state(b"".join(chunks), paddles, time.monotonic())
-        actions += paddle_actions(paddles, time.monotonic())
-        for path, pad in list(pads.items()):
-            data = b""
-            if pad[0] in ready:
                 try:
-                    data = os.read(pad[0], EV_SIZE * 64)
+                    for _ in range(2048):                   # ok. 250 raportów/s, hidraw oddaje jeden na read()
+                        chunks.append(os.read(fd, 64))
                 except BlockingIOError:
                     pass
                 except OSError:
-                    log(f"pad odłączony: {path}")
-                    os.close(pad[0])
-                    del pads[path]
-                    continue
-            pad[1] = pad_state(data, pad[1], time.monotonic())
-            actions += paddle_actions(pad[1], time.monotonic())     # próg SHORT_HOLD mija też bez nowych zdarzeń
-        if not actions or time.time() - last < DEBOUNCE:
-            continue
-        apps, focused = snapshot()
-        if apps is None:
-            continue                                    # tryb desktopowy
-        memory = remember(memory, apps)
-        order = cycle(memory, apps)
-        move = prev_app if actions[0] == "prev" else next_app
-        target = move(order, focused)
-        log(f"przełącz ({actions[0]}): {focused} -> {target} (aplikacje: {order})")
-        if target is not None:
-            last = time.time()
-            switch(target)
+                    log("pad odłączony: kontroler Decka")
+                    os.close(fd)
+                    fd, paddles = None, {}
+                    chunks = []
+                paddles = paddle_state(b"".join(chunks), paddles, time.monotonic())
+            actions += paddle_actions(paddles, time.monotonic())
+            for path, pad in list(pads.items()):
+                data = b""
+                if pad[0] in ready:
+                    try:
+                        data = os.read(pad[0], EV_SIZE * 64)
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        log(f"pad odłączony: {path}")
+                        os.close(pad[0])
+                        del pads[path]
+                        continue
+                pad[1] = pad_state(data, pad[1], time.monotonic())
+                actions += paddle_actions(pad[1], time.monotonic())     # próg SHORT_HOLD mija też bez nowych zdarzeń
+            if not actions or time.monotonic() - last < DEBOUNCE:
+                continue
+            apps, focused = snapshot()
+            if apps is None:
+                continue                                    # tryb desktopowy
+            memory = remember(memory, apps)
+            order = cycle(memory, apps)
+            move = prev_app if actions[0] == "prev" else next_app
+            target = move(order, focused)
+            log(f"przełącz ({actions[0]}): {focused} -> {target} (aplikacje: {order})")
+            if target is not None:
+                last = time.monotonic()
+                switch(target)
+    finally:
+        for f in [fd] + [p[0] for p in pads.values()]:
+            if f is not None:
+                os.close(f)
+
+
+def run_forever():
+    """An unexpected error costs a pause of a few seconds, not the 30 s systemd waits before it starts the daemon again."""
+    pause = CRASH_PAUSE
+    while True:
+        started = time.monotonic()
+        try:
+            serve()
+        except Exception as e:  # noqa: BLE001
+            if time.monotonic() - started > 60:
+                pause = CRASH_PAUSE
+            log(f"error: {type(e).__name__}: {e}; starting again in {pause:.0f} s")
+            time.sleep(pause)
+            pause = min(pause * 2, 30.0)
 
 
 if __name__ == "__main__":
     try:
         apply_config(load_config(config_paths()))
-        serve()
+        run_forever()
     except KeyboardInterrupt:
         sys.exit(0)

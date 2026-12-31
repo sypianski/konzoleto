@@ -32,6 +32,22 @@ koło	prompty	⬆/📦 commit changes	Commit the changes from this session, do n
 koło	prompty	→/🧭 what next?	What is the next step? Suggest one and justify it briefly.
 koło	prompty	×/❌ it does not work	It does not work. Find the cause before you change anything.
 koło	prompty	◉/👀 check	Check the current state and say briefly what you see.
+koło	prompty+X	☰/📋 what needs me?	What is waiting for my decision? One thing at a time, briefly, with your recommendation.
+koło	prompty+X	T/👍 yes	yes
+koło	prompty+X	✦/✨ tidy up	It works. Now tidy up what you changed, without changing how it behaves.
+koło	prompty+X	N/📝 write it down	Write down in the project notes what we decided and what is left to do.
+koło	prompty+X	↑/📤 commit and push	Commit the changes from this session and push them.
+koło	prompty+X	☞/🧐 your advice?	What do you recommend? 2-3 sentences: which option, why, and what it costs.
+koło	prompty+X	U/🔄 still the same	Nothing has changed on my side. Find out why the change did not arrive and fix it.
+koło	prompty+X	R/🤖 do it for me	Do what you asked me to do yourself, as far as you can. Say what is left for me.
+koło	prompty+Y	⏳/⏳ how is it going?	How is it going? One sentence.
+koło	prompty+Y	N/👎 no	no
+koło	prompty+Y	∀/🔁 same elsewhere	It works. Do the same in the other places that need it.
+koło	prompty+Y	☾/🌙 can I close this?	Can I close this session? Only check: what is not saved, not committed or still running.
+koło	prompty+Y	↶/🔙 undo that	Undo your last change and leave the rest as it is.
+koło	prompty+Y	⇒/👉 do that	Do what you recommended.
+koło	prompty+Y	∵/🔎 cause first	Explain the cause first. Do not change anything yet.
+koło	prompty+Y	D/🧾 show the proof	Show me how you checked it: what you ran and what came out.
 koło	komendy	M/🧠 /model (no Enter)	/model…
 koło	komendy	C/🧳 /compact	/compact
 koło	komendy	↺/🔁 /resume	/resume
@@ -40,6 +56,15 @@ koło	komendy	∅/🧹 /clear (no Enter)	/clear…
 koło	komendy	-
 koło	komendy	«/⏪ /rewind	/rewind
 koło	komendy	H/📖 /help	/help
+koło	komendy+X	O/🦉 /model opus	/model opus
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	X/🚪 /exit	/exit
+koło	komendy+X	-
+koło	komendy+X	-
+koło	komendy+X	U/📊 /usage	/usage
+koło	komendy+Y	S/🎻 /model sonnet	/model sonnet
 koło	praca	T/🧪 run the tests	Run the tests and fix whatever fails.
 koło	praca	-
 koło	praca	P/📐 plan, no code	Propose a plan in a few points, without writing code.

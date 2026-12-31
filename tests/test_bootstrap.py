@@ -263,7 +263,7 @@ class DeckSummary(unittest.TestCase):
         missing = screen.split("Nie zrobione:")[1].split("Co dalej:")[0]
         self.assertIn("czcionki FantasqueSansM Nerd Font Mono nie ma", missing)
         self.assertIn("skróty Konsole, które kolidują z padem, zostały", missing)
-        self.assertIn("25.04.3", missing)
+        self.assertIn("26.04, 25.12, 25.08, 25.04", missing)
         self.assertIn("bash %s/install.sh czcionka" % ROOT, screen)
 
 

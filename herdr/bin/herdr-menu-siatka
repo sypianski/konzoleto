@@ -72,7 +72,7 @@ def dw(s):
 def load_list(path):
     """(kategorie w kolejności pliku, słownik kategoria -> [(etykieta, akcja)], pierwszy prompt Y)."""
     hidden, cats, order = set(), {}, []
-    lines = open(path, encoding="utf-8").read().split("\n")
+    lines = konzoleto_sciezki.menu_lines(path)
     for line in lines:
         if line.startswith("#! ukryte"):
             hidden = set(line.split()[2:])
@@ -94,7 +94,7 @@ def load_list(path):
 def hidden_rows(path, known):
     """Pozycje ukrytych zakładek (koło: prompty i komendy pod gałkami) do szukania z klawiatury: (etykieta, akcja, kategoria).
     Etykieta w pliku to „glif/emoji podpis"; bez 4. pola akcją jest sam podpis. Pomija akcje, które już są w siatce."""
-    lines = open(path, encoding="utf-8").read().split("\n")
+    lines = konzoleto_sciezki.menu_lines(path)
     hidden = set()
     for line in lines:
         if line.startswith("#! ukryte"):
@@ -121,8 +121,8 @@ def load_icons(path):
     """Akcja (bez prefiksu herdr:) -> ikona; ikony o szerokości innej niż 2 odpadają, żeby kolumny się nie rozjeżdżały."""
     icons = {}
     try:
-        for line in open(path, encoding="utf-8"):
-            p = line.rstrip("\n").split("\t")
+        for line in konzoleto_sciezki.read_lines(path):
+            p = line.split("\t")
             if len(p) >= 2 and p[0] and not line.startswith("#") and p[1].strip() and dw(p[1].strip()) == 2:
                 icons[norm(p[0])] = p[1].strip()
     except OSError:
@@ -133,20 +133,9 @@ def load_icons(path):
 def scores():
     now = time.time()
     sc = {}
-    try:
-        with open(LOG, encoding="utf-8") as f:
-            for line in f:
-                p = line.rstrip("\n").split("\t")
-                if len(p) < 7:
-                    continue
-                try:
-                    age = now - time.mktime(time.strptime(p[0], "%Y-%m-%dT%H:%M:%S"))
-                except ValueError:
-                    continue
-                k = norm(p[6])
-                sc[k] = sc.get(k, 0.0) + next((w for limit, w in BUCKETS if age < limit), 0.1)
-    except OSError:
-        pass
+    for stamp, p in konzoleto_sciezki.usage_rows(LOG):
+        k = norm(p[6])
+        sc[k] = sc.get(k, 0.0) + next((w for limit, w in BUCKETS if now - stamp < limit), 0.1)
     return sc
 
 
@@ -329,8 +318,7 @@ def main():
     want = args[1].lower() if len(args) > 1 else ""
     order, cats, first = load_list(path)
     if not cats:
-        print(TXT["pusta"] % path, file=sys.stderr)
-        time.sleep(2)
+        konzoleto_sciezki.say(TXT["pusta"] % path)
         return 1
     icons = load_icons(konzoleto_sciezki.ikony_dla(path))
     if "--wysokosc" in sys.argv:
@@ -369,4 +357,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

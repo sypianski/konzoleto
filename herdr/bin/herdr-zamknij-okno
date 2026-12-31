@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Zamknij okno (kartę herdr) z potwierdzeniem strzałkami + Enter — F6 = L5 na padzie (popup herdr).
-# Pad nie ma klawiszy y/n, więc potwierdzenie to wybór z listy (herdr-potwierdz), domyślnie „Nie”; B zamyka.
+# Pad nie ma klawiszy y/n, więc potwierdzenie to wybór z listy (herdr-potwierdz); B zamyka.
 HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
 PANE=${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}}
 . "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"

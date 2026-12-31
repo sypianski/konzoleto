@@ -12,7 +12,7 @@ zakładek i paska przewijania; FantasqueSansM Nerd Font Mono 16 pt; schemat Toky
 |---|---|---|
 | `Deck.profile` | `~/.local/share/konsole/` | czcionka, kolory, brak scrollbara, marginesy |
 | `colorschemes/*.colorscheme` | `~/.local/share/konsole/` | Tokyo Night, Tokyo Night Day, Catppuccin Mocha (Opacity=1); pochodzenie i licencje: `colorschemes/NOTICE.md` |
-| `kxmlgui/*.rc` | `~/.local/share/kxmlgui5/konsole/` | kopie UI Konsole 25.04.3 z `hidden="true"` na paskach |
+| `kxmlgui/*.rc` | `~/.local/share/kxmlgui5/konsole/` | kopie UI Konsole (wersje z `KONSOLE_WERSJA`: 25.04–26.04, w każdej ten sam oryginał) z `hidden="true"` na paskach |
 | `org.kde.konsole.desktop` | `~/.local/share/applications/` | start z `--fullscreen --hide-menubar --hide-tabbar` |
 | `konsolerc` (kwriteconfig6) | `~/.config/` | domyślny profil, zakładki zawsze ukryte, menu wyłączone |
 | `konsolestaterc` (kwriteconfig6) | `~/.local/state/` | kasuje zapamiętany `State` (to on przywracał paski i menu) |
@@ -32,10 +32,10 @@ Pad wysyła klawisze, więc każdy akord ma dojść do herdr albo do programu w 
 niczego w Konsole. Pilnuje tego test `tests/test_pad_shortcuts.py`: bierze akordy ze wszystkich wygenerowanych układów
 i sprawdza, że każdy ma wiązanie w `herdr/config-pad.toml` albo jest jawnie opisany jako obsługiwany gdzie indziej
 (program w panelu, otwarty popup, samo Konsole), i że żaden nie jest domyślnym skrótem Konsole. Domyślne skróty są
-spisane ze źródeł Konsole w `kxmlgui/default-shortcuts.tsv` (wersja z `kxmlgui/KONSOLE_WERSJA`).
+spisane ze źródeł Konsole w `kxmlgui/default-shortcuts.tsv` (pierwsza wersja z `kxmlgui/KONSOLE_WERSJA`).
 
-**Konsole.** Kolizje usuwa instalator: `kxmlgui/sessionui.rc` ma w `<ActionProperties>` pusty skrót dla każdej kolidującej
-akcji. Działa to tylko przy wersji Konsole zgodnej z `KONSOLE_WERSJA` (przy innej krok pasków jest pomijany i skróty
+**Konsole.** Kolizje usuwa instalator: `kxmlgui/sessionui.rc` i `kxmlgui/konsoleui.rc` mają w `<ActionProperties>` pusty skrót dla każdej kolidującej
+akcji. Działa to tylko przy wersji Konsole wymienionej w `KONSOLE_WERSJA` (przy innej krok pasków jest pomijany i skróty
 Konsole zostają). Wyłączenie skrótów jest niesprawdzone na żywym Decku.
 
 | Akord pada | Skrót Konsole | Stan |
@@ -43,6 +43,7 @@ Konsole zostają). Wyłączenie skrótów jest niesprawdzone na żywym Decku.
 | L1 + L3 (`Ctrl+Alt+N`, rezerwa) | następny profil | wyłączony |
 | R1 + L3 (`Ctrl+Alt+U`, rezerwa) | wysyłanie ZModem | wyłączony |
 | X + D-pad ↓ (`F3`, zamknij panel) | szukaj dalej (czynny po użyciu paska szukania) | wyłączony |
+| puszczenie lewej gałki (`Ctrl+Shift+F11`, koło „komendy”) | poprzedni podzielony terminal (od Konsole 26.04, czynny tylko przy podzielonym widoku) | wyłączony |
 | L1 + prawa gałka ← / → (`Ctrl+Shift+F1` / `Ctrl+Shift+F2`, szerokość paska bocznego) | panele wtyczek Quick Commands i SSH Manager | **zostaje**: akcje wtyczek nie mają nazwy, więc żaden plik ustawień ich nie wyłączy. Stoją tylko w menu „Wtyczki” ukrytego paska menu; z kodu Qt wynika, że przy ukrytym pasku i bez globalnego menu sesji (tryb gry) skrót się nie uruchamia, ale w trybie pulpitu może. Pewne rozwiązanie to inne klawisze w układzie pada |
 | R1 + D-pad ↑ (`Ctrl+Shift+V`), L1 + prawa gałka ↑ / ↓ (`Ctrl+=`, `Ctrl+-`) | wklej, rozmiar czcionki | celowo obsługuje Konsole |
 

@@ -81,7 +81,7 @@ wpisem w logu (`journalctl --user -u salto`):
 | `[apps]` | `konsole = { r2 = true, rate_max = 35.0 }` | cała lista aplikacji, w których działa kółko: klasa okna (początek, małe litery) → czy wymaga R2 i najwyższe tempo w ząbkach/s |
 | `tap_key` | `"ctrl+alt+l"` | klawisz wysyłany przy stuknięciu R2 (nazwa `xdotool`); `""` = bez skoku |
 | `tap_app` | `"konsole"` | klasa okna, w którym działa stuknięcie |
-| `dead`, `dead_off`, `full`, `rate_min`, `gamma`, `tap_max` | stałe w `rado.py` | strojenie gałki i czasu stuknięcia |
+| `dead`, `dead_off`, `full`, `rate_min`, `gamma`, `tap_max` | stałe w `rado.py` | strojenie gałki i czasu stuknięcia (`RADO_DEBUG=1` w środowisku usługi zapisuje w logu czas każdego naciśnięcia R2) |
 
 Zmienne środowiskowe usługi: `SALTO_CONFIG` / `RADO_CONFIG` (jeden plik ustawień zamiast powyższych), `SALTO_DISPLAY`
 (ekran X gamescope, domyślnie `:0`), `SALTO_CEF` (adres zdalnego debugowania, domyślnie `127.0.0.1:8080`).

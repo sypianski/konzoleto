@@ -264,6 +264,17 @@ stosuj() {
   fi
 }
 
+# status 0 = the service may restart Steam by itself: not switched off (uklad-recznie) and with the consent „restart”;
+# otherwise it says why not, and the task stays (stan „czeka”, doctor) for `uklad.sh teraz`
+wolno_restartowac() {
+  if [ -f "$RECZNIE" ]; then printf "$UKL_T_RECZNIE\n" "$RECZNIE"; return 1; fi
+  if ! zgoda_tak restart; then
+    printf "$UKL_T_BEZ_ZGODY_RESTART\n" "$(date -Is)" "$DOCEL"
+    powiadom "$UKL_T_POWIADOMIENIE_CZEKA"
+    return 1
+  fi
+}
+
 czekaj() {
   # `teraz` wygrywa ze wszystkim, także gdy ten układ już był zastosowany (aktualizacja klienta Steama cofa łatki)
   if [ -f "$STAN_U/teraz" ]; then rm -f "$STAN_U/teraz"; stosuj; exit; fi
@@ -271,13 +282,7 @@ czekaj() {
   if [ ! -f "$STAN_U/czeka" ] && latki_do_nalozenia; then oznacz_latki; date -Is > "$STAN_U/czeka"; fi
   [ -f "$STAN_U/czeka" ] || exit 0
   if [ "$(skrot "$DOCEL")" = "$(zastosowany)" ] && ! zadanie_extra; then rm -f "$STAN_U/czeka"; exit 0; fi
-  [ -f "$RECZNIE" ] && { printf "$UKL_T_RECZNIE\n" "$RECZNIE"; exit 0; }
-  # bez zgody na samoczynny restart: zadanie zostaje (stan „czeka”, doctor), user stosuje je poleceniem `uklad.sh teraz`
-  if ! zgoda_tak restart; then
-    printf "$UKL_T_BEZ_ZGODY_RESTART\n" "$(date -Is)" "$DOCEL"
-    powiadom "$UKL_T_POWIADOMIENIE_CZEKA"
-    exit 0
-  fi
+  wolno_restartowac || exit 0
   local n=0
   printf "$UKL_T_CZEKA\n" "$(date -Is)"
   while :; do
@@ -285,9 +290,14 @@ czekaj() {
     if [ ! -f "$STAN_U/czeka" ] || { [ "$(skrot "$DOCEL")" = "$(zastosowany)" ] && ! zadanie_extra; }; then rm -f "$STAN_U/czeka"; exit 0; fi
     if bezczynny; then n=$((n + 1)); else n=0; fi
     if [ "$n" -ge 2 ]; then
+      # the wait may have taken hours: the user can have withdrawn the permission since
+      wolno_restartowac || exit 0
       powiadom "$UKL_T_ZAPOWIEDZ"
-      stosuj && exit 0
-      n=0; sleep "$PRZERWA"
+      n=0
+      if bezczynny; then                       # nothing was started in the last moment
+        stosuj && exit 0
+        sleep "$PRZERWA"
+      fi
     fi
     sleep "$KROK"
   done

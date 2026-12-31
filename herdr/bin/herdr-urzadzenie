@@ -20,8 +20,9 @@
 # Zapis przez `cat >`, nie `mv`: ~/.config/herdr/config.toml to symlink do repo, a zamiana pliku zerwałaby go.
 set -euo pipefail
 
-cfg=${HERDR_CFG:-$HOME/.config/herdr/config.toml}
 . "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+cfg=$(konzoleto_herdr_config)
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
 tabela=$(konzoleto_profile_tsv)  # HERDR_PROFILE_TSV → ~/.config/konzoleto/ → <repo>/private/ → herdr/profile-urzadzen.tsv (lib/sciezki.sh)
 adresy=$(konzoleto_urzadzenia_tsv)  # HERDR_URZADZENIA_TSV → ~/.config/konzoleto/urzadzenia.tsv → <repo>/private/ (the public repo ships only the example)
 
@@ -78,11 +79,10 @@ fi
 if [ -n "${HERDR_ORIENT:-}" ]; then orient=$HERDR_ORIENT; klucz=$dev:$orient; fi
 # zapamiętaj urządzenie także przy logowaniu i ręcznym wywołaniu, żeby timer nie przełączał drugi raz
 stan=${HERDR_URZADZENIE_STAN:-$HOME/.cache/herdr-urzadzenie.ostatnie}
-mkdir -p "$(dirname "$stan")"
-printf '%s' "$klucz" > "$stan"
+remember() { mkdir -p "$(dirname "$stan")"; printf '%s' "$klucz" > "$stan"; }   # only after the config is really changed
 
 profil=$(awk -F'\t' -v d="$dev" '!/^#/ && $1 == d { print $2 "\t" $3 "\t" $4 "\t" $5; exit }' "$tabela")
-[ -n "$profil" ] || exit 0
+[ -n "$profil" ] || { remember; exit 0; }
 # cut zamiast `read`: IFS=tab zjada puste pola (pusty row_gap)
 szer=$(printf '%s' "$profil" | cut -f1)
 wiersze=$(printf '%s' "$profil" | cut -f2)
@@ -141,7 +141,8 @@ for i, b in enumerate(blocks):
 open(p, "w", encoding="utf-8").write("".join(blocks))
 PY
 
-cmp -s "$tmp" "$cfg" && exit 0
+cmp -s "$tmp" "$cfg" && { remember; exit 0; }
 cat "$tmp" > "$cfg"
-herdr server reload-config >/dev/null 2>&1 || true
-"$HOME/.local/bin/herdr-ws-numbers" >/dev/null 2>&1 || true
+remember
+"$HERDR" server reload-config >/dev/null 2>&1 || true
+if hook=$(konzoleto_hook sidebar-changed); then "$hook" >/dev/null 2>&1 || true; fi

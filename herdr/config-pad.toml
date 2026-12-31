@@ -100,7 +100,7 @@ type = "popup"
 width = "80%"
 height = "88%"
 command = "$HOME/.local/bin/herdr-sciagawka"
-description = "Ściągawka skrótów pada jako karta na środku (wybór usera w selektorze ux2 konzoleto, 25 XI 2026; skrót bezpośredni dla pada: przytrzymane ≡; PC-006, PC-008, PC-009 w repo steamdeck); F1, B albo A zamyka, L1/R1 zakładki; treść: herdr/sciagawka.tsv w repo konzoleto"
+description = "Ściągawka skrótów pada jako karta na środku (skrót bezpośredni dla pada: przytrzymane ≡); F1, B albo A zamyka, L1/R1 zakładki; treść: herdr/sciagawka.tsv w repo konzoleto"
 
 [[keys.command]]
 key = "prefix+b"
@@ -125,12 +125,6 @@ command = "$HOME/.local/bin/herdr-menu pierwszy"
 description = "Pierwszy prompt z menu.tsv, bez Entera (skrót bezpośredni dla pada: stuknięcie Y)"
 
 [[keys.command]]
-key = "f8"
-type = "shell"
-command = "$HOME/.local/bin/herdr-wroc"
-description = "Wróć tam, skąd skoczył skok do agenta (skrót bezpośredni dla pada: L2)"
-
-[[keys.command]]
 key = "f7"
 type = "shell"
 command = "$HOME/.local/bin/herdr-nowe-okno"
@@ -142,7 +136,7 @@ type = "popup"
 width = 34
 height = 7
 command = "$HOME/.local/bin/herdr-zamknij-okno"
-description = "Zamknij okno z potwierdzeniem strzałkami (skrót bezpośredni dla pada: Y + →)"
+description = "Zamknij okno z potwierdzeniem strzałkami (skrót bezpośredni dla pada: X + →)"
 
 [[keys.command]]
 key = "f5"
@@ -164,7 +158,7 @@ type = "popup"
 width = 34
 height = 7
 command = "$HOME/.local/bin/herdr-menu akcja close_pane"
-description = "Zamknij panel z potwierdzeniem (skrót bezpośredni dla pada: Y + ↓)"
+description = "Zamknij panel z potwierdzeniem (skrót bezpośredni dla pada: X + ↓)"
 
 [[keys.command]]
 key = "f4"
@@ -172,7 +166,7 @@ type = "popup"
 width = 34
 height = 7
 command = "$HOME/.local/bin/herdr-menu akcja close_workspace"
-description = "Zamknij projekt z potwierdzeniem (skrót bezpośredni dla pada: Y + ←)"
+description = "Zamknij projekt z potwierdzeniem (skrót bezpośredni dla pada: X + ←)"
 
 [[keys.command]]
 key = "f12"
@@ -453,7 +447,7 @@ type = "shell"
 command = "$HOME/.local/bin/herdr-focus-top-agent"
 description = "Skok do agenta z góry listy wg priorytetu: czekający na Ciebie, potem skończony, potem pracujący (to samo co prefix+enter i ctrl+alt+l)"
 
-# alt+space / alt+enter: bezpośrednie odpowiedniki prefix+space / prefix+enter (22 XI 2026), na Macu z mapowania Esc+znak w iTerm2 (iterm2-klawisze.sh).
+# alt+space / alt+enter: bezpośrednie odpowiedniki prefix+space / prefix+enter (22 XI 2026); terminal musi wysyłać Alt jako Esc+znak.
 [[keys.command]]
 key = "alt+space"
 type = "shell"

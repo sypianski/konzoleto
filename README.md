@@ -66,6 +66,7 @@ hosta (tryb ssh), wersję lokalnego herdr względem przypiętej i to, czy `claud
 | `wspolne/` | Deck / host | `tryb.sh` (`install.sh tryb`, `herdr-lokalnie`, `polacz`: skąd herdr; `blok_ssh.py` = blok w `~/.ssh/config`), `kopia.sh` (instalacja z kopią zapasową i deinstalacją), `zaleznosci.sh` (sprawdzenie zależności), `doctor.sh` (`install.sh doctor`: diagnostyka i raport do zgłoszenia), `vdf.py` i `steaminput.py` (klocki układów Steam Input) |
 | `daemons/` | Deck | demony pada czytające kontroler z hidraw: `salto` (L4/R4 = przełączanie aplikacji) i `rado` (R2 + lewa gałka = kółko myszy, stuknięcie R2 = skok do agenta); program, usługa użytkownika, instalator i testy każdego. Opis i ustawienia: [`daemons/README.md`](daemons/README.md) |
 | `butiko/` | Deck | wpisy `apps.d/` (konzoleto, Menuo, Salto, Rado) i przepis dla sklepu Butiko (`nakladka.sh`, `wpisy.sh`) |
+| `skills/` | maszyna z agentami | opcjonalne skille dla Claude Code: `delegate`, `decide`, `orchestrate` (niżej, „Skille”) |
 | `art/` | — | okładki i ikona konzoleto: pozycja „konzoleto” w Butiko i grafiki skrótu „konzoleto” w bibliotece Steama |
 | `.github/ISSUE_TEMPLATE/` | GitHub | dwujęzyczne formularze zgłoszeń (błąd z raportem `doctor`, propozycja) |
 | `tests/` | — | testy regresji (patrz niżej) |
@@ -226,7 +227,8 @@ bash ~/src/konzoleto/install.sh host
 przy wbudowanych akcjach). herdr nie ma include, więc `install.sh host` wpisuje ją do Twojego configu
 (`HERDR_CONFIG`, domyślnie `~/.config/herdr/config.toml`): bloki między znacznikami `# >>> konzoleto` / `# <<< konzoleto` na
 końcu pliku, akordy dopisane do tablic w `[keys]`; Twoje ustawienia zostają, stare kopie tych samych bloków są zastępowane,
-a przed zmianą powstaje `config.toml.bak-konzoleto`. Blok nadpisuje każda instalacja: nie edytuj go ręcznie. Własne wiązania
+a przed zmianą powstają kopie: `config.toml.bak-konzoleto` (stan sprzed ostatniej zmiany) i `config.toml.bak-konzoleto-orig` (pierwsza,
+już nienadpisywana). Twoje wiązania zastąpione naszymi czekają w `config.toml.konzoleto-replaced` i wracają przy odinstalowaniu. Blok nadpisuje każda instalacja: nie edytuj go ręcznie. Własne wiązania
 dawaj poza znacznikami albo w nakładce (`~/.config/konzoleto/config-pad.toml`, sekcja „Własne modyfikacje i aktualizacje”).
 Ręcznie: `python3 herdr/lib/konfig_herdr.py scal|usun|sprawdz ~/.config/herdr/config.toml`.
 
@@ -276,7 +278,7 @@ przez konzoleto usuwa od razu (cudze i zmienione zostają, plik sprzed przejęci
 nie restartuje: gdy działa, mówi, co zostało do dokończenia — wtedy po zamknięciu Steama (tryb pulpitu → Steam → Wyjdź)
 uruchom ponownie `bash konsole-deck/uninstall.sh` (to drugie uruchomienie rusza już tylko pliki Steama). `install.sh host --uninstall` cofa stronę herdr. Demony `salto` i `rado` znikają razem z `deck --uninstall` (albo osobno: `install.sh salto --uninstall`), ale tylko wtedy, gdy zainstalował je konzoleto; instalacji z innego źródła deinstalacja nie rusza. Pliki cudze nadpisane przy instalacji wracają z kopii
 w `~/.local/state/steamdeck/<komponent>/` (ta nazwa katalogu zostaje po dawnym repo, żeby istniejące instalacje nie
-straciły kopii); stan układu pada: `~/.local/state/steamdeck/konsole-deck-uklad/`.
+straciły kopii), a z nimi Twoje poprzednie ustawienia Konsole (domyślny profil, zakładki, paski); stan układu pada: `~/.local/state/steamdeck/konsole-deck-uklad/`.
 
 ## Własne modyfikacje i aktualizacje
 
@@ -318,6 +320,9 @@ Od tej chwili obowiązuje Twoja lista w całości (pliki się nie łączą), wi�
 sam; `diff ~/.config/konzoleto/menu.tsv herdr/menu.tsv` pokazuje różnice. Zestawy kół `prompty`, `komendy`, `praca`
 i `sesja` muszą w niej zostać: otwiera je układ pada.
 
+**Warianty pod X i Y.** Pola kół „prompty” i „komendy” mogą mieć po trzy pozycje: wychyl gałkę i naciśnij A, X albo Y (popup pokazuje,
+co wyśle każdy przycisk). W liście to zestawy z dopiskiem `+X` i `+Y`, np. `prompty+X`; `-` zostawia przycisk bez wariantu.
+
 **Dodatki: własne skrypty i skróty.** Nakładka może nieść katalog `bin/` i plik `config-pad.toml`:
 
 - `~/.config/konzoleto/bin/*`: `bash install.sh host` linkuje je do `~/.local/bin` razem ze skryptami repo. Skrypt o tej
@@ -326,8 +331,56 @@ i `sesja` muszą w niej zostać: otwiera je układ pada.
 - `~/.config/konzoleto/config-pad.toml`: własne bloki `[[keys.command]]` (nic poza nimi). Instalator wpisuje je do configu
   herdr w osobnym bloku `# >>> konzoleto-overlay` … `# <<< konzoleto-overlay`; wiązanie z tym samym `key` co w repo
   zastępuje wiązanie z repo. Plik z błędem jest pomijany z komunikatem, reszta instalacji przechodzi.
+- `~/.config/konzoleto/hooks/ZDARZENIE`: własne haki, opisane niżej; działają od razu, bez instalowania.
 - Po dodaniu, zmianie nazwy albo usunięciu skryptu lub wiązania uruchom `bash install.sh host` ponownie.
   `bash install.sh host --uninstall` zdejmuje linki i oba bloki; plików nakładki nie kasuje.
+
+**Skille.** `install.sh host` pyta raz (domyślnie „nie”), czy dołożyć do `~/.claude/skills` trzy skille dla Claude Code,
+napisane po angielsku; później instaluje je `bash install.sh skills`:
+
+- `delegate` przekazuje zadanie nowej sesji: agent pisze zlecenie, a skrypt otwiera kartę herdr i uruchamia w niej sesję,
+- `decide` przeprowadza przez otwarte decyzje, po jednej naraz, z krótkim opisem i rekomendacją,
+- `orchestrate` prowadzi listę zadań [Backlog.md](https://github.com/MrLesk/Backlog.md): rozdziela je podagentom i sprawdza wyniki
+  (potrzebuje programu `backlog`).
+
+Skill zainstalowany stąd dostaje pozycję w domyślnym menu pod B i pole w kole (`herdr/skills-menu.tsv`); do własnej listy
+`~/.config/konzoleto/menu.tsv` dopisujesz go sam. Masz już własny skill o takiej nazwie? Zostaje bez zmian, a instalator pyta, co ma uruchamiać
+pozycja w menu: Twój skill, nasz (zainstalowany obok, np. jako `/konzoleto-decide`) czy nic (domyślnie). Wybór zmienisz, uruchamiając
+`bash install.sh skills` ponownie. Skill zmieniony przez Ciebie też zostaje,
+także przy odinstalowaniu (`bash install.sh skills --uninstall`).
+
+**Własne haki.** Wykonywalny plik w `~/.config/konzoleto/hooks/` o nazwie zdarzenia podłącza Twój program tam, gdzie konzoleto
+nie zna Twojego sprzętu ani narzędzi:
+
+| Hak | Kiedy i z czym |
+|---|---|
+| `open-link` | otwiera na Decku jeden link (argument); bez haka link otwiera domyślna przeglądarka |
+| `open-file` | otwiera na Decku jeden plik PDF/EPUB/DjVu (argument). Gdy herdr działa na innej maszynie niż Konsole, bez tego haka „Otwórz na Decku” tylko o nim przypomina |
+| `link-target` | wypisuje `mac ALIAS-SSH`, gdy linki mają się teraz otwierać na Macu; brak wyniku = na Decku |
+| `menu-action` | pozycja menu `herdr:NAZWA`, której konzoleto nie zna: argument to nazwa, w środowisku są `HERDR`, `PANE`, `WS`, `TAB`, `CWD`; kod 127 = to nie moja nazwa |
+| `sidebar-changed` | po zmianie szerokości albo profilu paska bocznego herdr |
+
+**Wróć do poprzedniej rozmowy.** `herdr-wroc` przełącza między dwiema ostatnimi rozmowami z agentem. Instalacja go nie włącza: historię
+rozmów prowadzi program `herdr-fokus-historio`, który musi działać stale, a skrót wybierasz sam. Usługa
+(`~/.config/systemd/user/herdr-fokus-historio.service`, potem `systemctl --user enable --now herdr-fokus-historio`):
+
+```ini
+[Service]
+ExecStart=%h/.local/bin/herdr-fokus-historio
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+i wiązanie w `config-pad.toml` nakładki (potem `bash install.sh host`):
+
+```toml
+[[keys.command]]
+key = "f8"
+type = "shell"
+command = "$HOME/.local/bin/herdr-wroc"
+```
 
 **Fork.** Zmiany w samych skryptach albo w układzie pada rób we własnym forku i instaluj z niego:
 `KONZOLETO_REPO=<adres forka> bash bootstrap.sh deck` (albo `host`). Przy instalacji przez Butiko popraw w forku także pole
@@ -340,7 +393,8 @@ z forkiem tak samo.
 - `urzadzenia.tsv` (adres źródłowy ssh → nazwa urządzenia, np. adres z tailnetu; wzór: `herdr/urzadzenia.przyklad.tsv`):
   zapasowy sposób, w jaki `herdr-urzadzenie` poznaje Decka lub Maca. Główny sposób to zmienna `LC_URZADZENIE` z `SetEnv` w
   `~/.ssh/config` klienta. Nieznane urządzenie dostaje profil `ogolne` z `profile-urzadzen.tsv`, a gdy go tam nie ma,
-  konfiguracja herdr zostaje bez zmian.
+  konfiguracja herdr zostaje bez zmian. Rozpoznawanie nie jest włączane przez instalator: uruchamiaj `herdr-urzadzenie` z pliku startowego
+  powłoki przy logowaniu przez ssh. Bez tego każde użycie skrótu liczy się w nauce ściągawki jako użycie z Decka.
 - `link-apps.tsv` (opcjonalny; kolumny: nazwa, wyrażenie regularne, program): linki pasujące do wyrażenia dostają na liście
   „narzędzia” własną grupę „Otwórz w <nazwa>” i trafiają do podanego programu zamiast do przeglądarki. Pierwsza grupa w
   nawiasie, jeśli jest, wskazuje pozycję (ta sama pod dwoma adresami pokazuje się raz).
@@ -381,11 +435,10 @@ Przycisku zgłoszeń w samej aplikacji (Butiko, Konsole) jeszcze nie ma: to osob
   (opis w „Instalacja i aktualizacja”).
 - **Pozostałe demony czytające pad z hidraw** (osobne projekty): `diktilo-deck`
   (dyktowanie stuknięciem View i fidbek L4+R4). Przełącznik motywu `sunilo` jest w `konsole-deck/sunilo/`. `salto` i `rado` są od tego wydania w tym repo (`daemons/`).
-- **Konfiguracja herdr poza częścią padową:** reszta `config.toml` (prefiks, motyw, własne skróty), jednostki systemd (`herdr-fokus-historio`, `herdr-urzadzenie`,
-  `herdr-workspace-num`), hook `herdr-pane-label.sh` (kreatory projektów `herdr-new-project`, `herdr-add-project`
-  i `herdr-projekty` dopisują do niego wpisy) — w repo `konfig` i `dotfiles`.
-- **Narzędzia wołane przez menu, ale niezależne od pada:** `herdr-gen`,
-  `herdr-ws-numbers`, `herdr-core`, sam `herdr` (w `~/.local/bin`).
+- **Konfiguracja herdr poza częścią padową:** reszta `config.toml` (prefiks, motyw, własne skróty), jednostki systemd i mapa ikon projektów (plik basha wskazany w
+  `icon-map.path` nakładki; bez niej kreator projektów nie pyta o ikonkę).
+- **Programy, z których skrypty korzystają, gdy są:** sam `herdr` i `herdr-gen` (proponuje nazwy i ikonki w kreatorze projektów, w `~/.local/bin`;
+  bez niego tych pól nie ma).
 - **Backlog i decyzje.** Oznaczenia `TASK-N` i `PC-NNN` w komentarzach i README to numery z backlogu repo `steamdeck`
   (m.in. TASK-11…16 to historia menu i układu pada). Tam zostały.
 
@@ -409,7 +462,9 @@ zamyka się drugim F1, ale nie autopowtarzaniem (popup w pseudoterminalu).
 Osobne pliki sprawdzają: akordy pada (każdy ma wiązanie w herdr albo jest jawnie obsługiwany gdzie indziej i żaden nie
 jest domyślnym skrótem Konsole, `test_pad_shortcuts.py`), komendę bez argumentów i ekran podsumowania
 (`test_bootstrap.py`), motyw (`test_theme.py`), tytuł koła w obu językach (`test_wheel_title.py`), napisy popupów po polsku
-i angielsku i stopki w wąskim popupie (`test_popup_texts.py`), grafiki skrótu „konzoleto” (`test_shortcut_art.py`), zmianę jego nazwy z „Konsole” (`test_shortcut_rename.py`), to, że Python wołany przez skrypty nie ładuje modułów z katalogu roboczego (`test_python_isolation.py`), oraz demony pada: ich logikę, instalację i cofanie,
+i angielsku i stopki w wąskim popupie (`test_popup_texts.py`), puste i uszkodzone listy, haki, dziennik użycia i zamykanie paneli
+(`test_herdr_popups.py`), kreator projektów (`test_nowy_projekt.py`; przebieg w pseudoterminalu wymaga modułu `pyte` i bez niego jest pomijany,
+a z `KONZOLETO_TESTS_STRICT=1` jego brak jest błędem), grafiki skrótu „konzoleto” (`test_shortcut_art.py`), zmianę jego nazwy z „Konsole” (`test_shortcut_rename.py`), to, że Python wołany przez skrypty nie ładuje modułów z katalogu roboczego (`test_python_isolation.py`), oraz demony pada: ich logikę, instalację i cofanie,
 zasadę „cudzej instalacji nie ruszamy” i wpisy Butiko (`test_daemons.py`).
 Zestaw działa na neutralnych domyślnych; kontrole zawartości nakładki `private/` są pomijane, gdy jej nie ma.
 **Nie sprawdzają** działania na żywym Decku (gamescope, restart Steama) ani popupów w żywym herdr.

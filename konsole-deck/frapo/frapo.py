@@ -26,6 +26,7 @@ zachowuje stuknięcia w Steam Input (konzoleto, gen_generic.py).
 """
 import base64
 import glob
+import http.client
 import json
 import os
 import select
@@ -59,6 +60,10 @@ ACTIVE_FILE = os.path.expanduser(os.environ.get("FRAPO_ACTIVE", "~/.local/state/
 
 # kolejka poleceń Diktilo (stato.rs: „toggle” zaczyna albo kończy dyktowanie do okna z fokusem)
 DIKTILO_CTL = os.path.expanduser(os.environ.get("FRAPO_CTL", "~/.local/state/diktilo/ctl"))
+
+# Consent to Steam's CEF remote debugging: the line `debug=tak` (written by `bash install.sh steam-zgoda`). Read on every
+# use, as in salto, so a withdrawn consent works even where the service could not be stopped.
+CONSENT_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "konzoleto", "zgoda-steam")
 
 KEYBOARD_OPEN_JS = "SteamUIStore.m_WindowStore.SteamUIWindows.some(w => w.BRouteMatch('/keyboard'))"
 KEYBOARD_TOGGLE_JS = ("(() => { SteamUIStore.OnModalKeyboardMessage({nAppID: SteamUIStore.MainRunningAppID || 0, "
@@ -95,9 +100,11 @@ class Taps:
                     taps.append((n, ctx))
         return pressed, taps
 
-    def set_ctx(self, name, ctx):
+    def set_ctx(self, name, ctx, took=0.0):
+        """`took` = seconds spent on finding the context: no report was read meanwhile, so they do not count as holding."""
         if name in self.state:
             self.state[name][2] = ctx
+            self.state[name][0] += took
 
 
 def decide(name, ctx):
@@ -171,8 +178,23 @@ def ws_read(sock, buf):
     return buf[off:off + n], buf[off + n:]
 
 
+def cef_allowed():
+    """True when the user consented to Steam's CEF remote debugging ("debug=tak" in CONSENT_FILE; the last line wins)."""
+    value = ""
+    try:
+        with open(CONSENT_FILE) as f:
+            for line in f:
+                if line.startswith("debug="):
+                    value = "".join(line.split("=", 1)[1].split())
+    except (OSError, ValueError):
+        return False
+    return value == "tak"
+
+
 def cef_eval(expr):
-    """Wynik wyrażenia JS w SharedJSContext Steama albo None (brak CEF, błąd)."""
+    """Wynik wyrażenia JS w SharedJSContext Steama albo None (brak zgody „debug”, brak CEF, błąd)."""
+    if not cef_allowed():
+        return None
     host, port = CEF.rsplit(":", 1)
     try:
         with urllib.request.urlopen(f"http://{CEF}/json/list", timeout=2) as r:
@@ -198,7 +220,8 @@ def cef_eval(expr):
                 reply = json.loads(msg)
                 if reply.get("id") == 1:
                     return reply.get("result", {}).get("result", {}).get("value")
-    except (OSError, StopIteration, ValueError, KeyError, IndexError):
+    except (OSError, StopIteration, ValueError, KeyError, IndexError, TypeError, AttributeError,
+            http.client.HTTPException):                         # the last three: something else than Steam answers on that port
         return None
 
 
@@ -223,7 +246,7 @@ def keyboard_open():
 
 def toggle_keyboard():
     if cef_eval(KEYBOARD_TOGGLE_JS) != "ok":
-        log("klawiatura: Steam UI niedostępny przez CEF (flaga .cef-enable-remote-debugging, restart Steama?)")
+        log("klawiatura: Steam UI niedostępny przez CEF (zgoda „debug”, flaga .cef-enable-remote-debugging, restart Steama?)")
 
 
 # --- hidraw ---------------------------------------------------------------------------------------------------------
@@ -300,8 +323,9 @@ def serve():
                 continue
             pressed, done = taps.update(down, now)
             for n in pressed:
-                if not taps.state[n][1]:                   # kontekst tylko dla przycisku, który może jeszcze być stuknięciem
-                    taps.set_ctx(n, context())
+                # the context is only for a button that may still turn out to be a tap and has an action in some app
+                if not taps.state[n][1] and any(n in table for table in APPS.values()):
+                    taps.set_ctx(n, context(), time.monotonic() - now)
             for name, ctx in done:
                 run(name, ctx)
 

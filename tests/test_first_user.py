@@ -158,10 +158,11 @@ class LocalHerdr(Base):
         self.run_([send, "--tlo", "link", "https://example.org/a"], HERDR_BIN_PATH="herdr")
         self.assertIn("deck env DISPLAY=:1 xargs -0 xdg-open", self.calls())
 
-    def test_own_opener_program_wins(self):
-        os.makedirs(os.path.join(self.home, ".local", "bin"))
+    def test_own_hook_opens_the_link(self):
         self.fake("ligilo")
-        os.symlink(os.path.join(self.fakes, "ligilo"), os.path.join(self.home, ".local", "bin", "ligilo"))
+        hooks = os.path.join(self.home, ".config", "konzoleto", "hooks")
+        os.makedirs(hooks)
+        os.symlink(os.path.join(self.fakes, "ligilo"), os.path.join(hooks, "open-link"))
         self.mode("lokalnie")
         self.run_([os.path.join(BIN, "herdr-wyslij"), "--tlo", "link", "https://example.org/a"], HERDR_BIN_PATH="herdr")
         self.assertEqual(self.calls(), "ligilo https://example.org/a\n")

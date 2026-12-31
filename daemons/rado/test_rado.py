@@ -161,6 +161,29 @@ sent = []
 r.xdotool = lambda *a: sent.append(a) or "konsole\n"
 r.send_tap()
 assert sent[-1] == ("key", "ctrl+alt+j")
+
+# a game on top: many taps of R2 = one question about the window per FOREIGN_EVERY and no key; Konsole: a key for each tap
+def taps(window, n=20):
+    sent.clear()
+    r.xdotool = lambda *a: sent.append(a) or window
+    clock = [100.0]
+    real, r.time.monotonic = r.time.monotonic, lambda: clock[0]
+    try:
+        focus = r.Focus()
+        for _ in range(n):
+            focus.tap(clock[0])
+            clock[0] += 0.1
+        return sum(a[0] == "getwindowfocus" for a in sent), sum(a[0] == "key" for a in sent)
+    finally:
+        r.time.monotonic = real
+assert taps("steam_app_1\n") == (1, 0)
+assert taps("konsole\n") == (20, 20)
+# the stick alone asks about nothing while every app needs R2
+assert not r.wheel_possible(0.5, False) and r.wheel_possible(0.5, True) and not r.wheel_possible(0.0, True)
+r.apply_config({"apps": {"konsole": {}, "reader": {"r2": False}}})
+assert r.wheel_possible(0.5, False)
+r.apply_config({"apps": {"konsole": {}}})
+r.xdotool = lambda *a: sent.append(a) or "konsole\n"
 r.apply_config({"tap_key": ""})
 sent.clear()
 r.send_tap()

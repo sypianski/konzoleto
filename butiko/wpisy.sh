@@ -10,7 +10,7 @@
 #   bash butiko/wpisy.sh [--znaczniki | --remove]
 # --remove (install.sh deck --uninstall): takes away the entries of this repo and Butiko's markers of what was installed
 # from it. An entry that Butiko also has in its own manifest is then shown as not installed; without one it
-# disappears from the list. Entries that point at another repo and markers of commits from another repo stay.
+# disappears from the list. A daemon that is still installed keeps both. Entries that point at another repo and markers of commits from another repo stay.
 # --znaczniki: dodatkowo zapisuje ~/.local/state/butiko/<id>.commit = HEAD klonu, czyli „zainstalowane na tym commicie”
 # (dla instalacji spoza Butiko: `install.sh deck`). Tylko gdy klon leży tam, gdzie wpisy go szukają (~/src/konzoleto).
 set -euo pipefail
@@ -35,6 +35,8 @@ if [ "${1:-}" = --remove ]; then
   removed=0
   for f in "$HERE"/butiko/apps.d/*.toml; do
     id=${f##*/}; id=${id%.toml}
+    daemon=$(daemon_for_id "$id")
+    if [ -n "$daemon" ] && daemon_ours "$daemon"; then continue; fi      # still installed (deck --uninstall --no-daemons)
     t=$CFG/apps.d/$id.toml; mark=$HOME/.local/state/butiko/$id
     ours=0
     if [ -f "$t" ]; then

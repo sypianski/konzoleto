@@ -2,33 +2,22 @@
 # herdr-sidebar-krok — przesuwa szerokość sidebara herdr o <+N|-N> kolumn.
 # Użycie: herdr-sidebar-krok +3   (szerzej)   |   herdr-sidebar-krok -3   (węziej)
 #
-# Szerokość żyje tylko w configu (herdr nie ma API do jej zmiany), więc skrypt przepisuje
-# trzy linie sidebar_width / _min_width / _max_width na tę samą wartość (min = max wyłącza
-# automatyczne skalowanie pod nazwy workspace'ów) i robi reload-config.
-# ~/.config/herdr/config.toml to symlink do pliku w repo z konfiguracją: `sed -i` bez
-# --follow-symlinks zamieniłby go w zwykły plik, stąd flaga.
-# Poniżej ~12 kolumn herdr gubi tokeny (zostaje sama kropka stanu), a przy 12 widać "· 1 📂…": to zastępuje zwinięty pasek,
-# który nie pokazuje własnych ikon. Wołane z kombinacji pada (L1 + prawa gałka ←/→ → Ctrl+Shift+F1/F2, patrz config.toml).
+# herdr nie ma API do zmiany szerokości, więc skrypt przepisuje ją w configu (herdr/lib/sidebar_width.py: granice, brakujące
+# linie, dowiązanie configu zostaje) i robi reload-config. Wołane z pada (L1 + prawa gałka ←/→ → Ctrl+Shift+F1/F2, config-pad.toml).
+# The learning log of the cheat sheet gets an entry only when the sidebar really changed.
 set -euo pipefail
 
-krok=${1:?użycie: herdr-sidebar-krok <+N|-N>}
-. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
+step=${1:?usage: herdr-sidebar-krok <+N|-N>}
+[[ $step =~ ^[+-]?[0-9]+$ ]] || { echo "usage: herdr-sidebar-krok <+N|-N>" >&2; exit 2; }
+HERDR=${HERDR_BIN_PATH:-$HOME/.local/bin/herdr}
+HERE=$(dirname "$(readlink -f "$0")")
+. "$HERE/../lib/sciezki.sh"
+cfg=$(konzoleto_herdr_config)
+
+rc=0
+python3 -B "$HERE/../lib/sidebar_width.py" "$cfg" "$step" || rc=$?
+[ "$rc" -ne 10 ] || exit 0          # already as narrow or as wide as it gets
+[ "$rc" -eq 0 ] || exit "$rc"
+"$HERDR" server reload-config >/dev/null
 konzoleto_dziennik zdarzenie pasek-boczny pasek-boczny zdarzenie:pasek-boczny   # nauka w ściągawce pada (herdr-sciagawka)
-cfg=$HOME/.config/herdr/config.toml
-min=12 max=70
-
-obecna=$(sed -n 's/^sidebar_width = \([0-9]\+\).*/\1/p' "$cfg" | head -1)
-obecna=${obecna:-37}
-
-nowa=$((obecna + krok))
-((nowa < min)) && nowa=$min
-((nowa > max)) && nowa=$max
-[ "$nowa" -eq "$obecna" ] && exit 0
-
-sed -i --follow-symlinks \
-  -e "s/^sidebar_width = .*/sidebar_width = $nowa/" \
-  -e "s/^sidebar_min_width = .*/sidebar_min_width = $nowa/" \
-  -e "s/^sidebar_max_width = .*/sidebar_max_width = $nowa/" "$cfg"
-herdr server reload-config >/dev/null
-# kreska między workspace'ami ma długość zależną od szerokości — przelicz od razu
-"$HOME/.local/bin/herdr-ws-numbers" >/dev/null 2>&1 || true
+if hook=$(konzoleto_hook sidebar-changed); then "$hook" >/dev/null 2>&1 || true; fi

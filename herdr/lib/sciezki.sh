@@ -37,6 +37,20 @@ konzoleto_plik() {
   printf '%s\n' "$KONZOLETO_HERDR/$nazwa"
 }
 
+# konzoleto_hook EVENT — path of an own program for the event (<overlay>/hooks/EVENT, executable), code 1 = there is none.
+# Events: menu-action (an unknown `herdr:NAME` from the menu list), open-link and open-file (herdr-wyslij: the program that
+# opens one address or one PDF/EPUB), link-target (prints "mac|macbook SSH-ALIAS" when links should open there), sidebar-changed.
+konzoleto_hook() {
+  local directory
+  for directory in "$KONZOLETO_CONFIG" "$KONZOLETO_PRIVATE"; do
+    if [ -f "$directory/hooks/$1" ] && [ -x "$directory/hooks/$1" ]; then printf '%s\n' "$directory/hooks/$1"; return 0; fi
+  done
+  return 1
+}
+
+# the herdr config: HERDR_CFG (tests), HERDR_CONFIG (install.sh), HERDR_CONFIG_PATH (herdr itself)
+konzoleto_herdr_config() { printf '%s\n' "${HERDR_CFG:-${HERDR_CONFIG:-${HERDR_CONFIG_PATH:-$HOME/.config/herdr/config.toml}}}"; }
+
 konzoleto_menu_list()   { konzoleto_plik menu.tsv HERDR_MENU_LIST; }
 konzoleto_profile_tsv() { konzoleto_plik profile-urzadzen.tsv HERDR_PROFILE_TSV; }
 # urzadzenia.tsv nie ma w repo (adresy są prywatne): gdy nie ma go też w ~/.config/konzoleto, ścieżka wskazuje plik, którego nie ma
@@ -60,11 +74,11 @@ konzoleto_kimi_tlumacz() {
 # a ściągawka pada herdr-sciagawka liczy z niego naukę skrótów). Kolumny: czas, menu, grupa, kolumna, wiersz, etykieta, akcja,
 # urządzenie. Urządzenie (8. kolumna, od 24 XI 2026) = stan herdr-urzadzenie w chwili wpisu (deck, deck:pion, mac): ściągawka
 # pada liczy tylko wpisy z Decka, żeby skróty używane z klawiatury Maca nie „uczyły” ściągawki pada.
-# Without a saved state herdr running on the Deck itself counts as the Deck (the twin: urzadzenie() in konzoleto_sciezki.py).
+# Without a saved state nobody has set up the detection (herdr-urzadzenie, README): the entry counts as the Deck's, otherwise
+# the cheat sheet would never learn there (the twin: urzadzenie() in konzoleto_sciezki.py).
 konzoleto_urzadzenie() {
   local state; state=$(cat "${HERDR_URZADZENIE_STAN:-$HOME/.cache/herdr-urzadzenie.ostatnie}" 2>/dev/null || true)
-  if [ -z "$state" ] && konzoleto_local; then state=deck; fi
-  printf '%s\n' "$state"
+  printf '%s\n' "${state:-deck}"
 }
 konzoleto_usage_tsv()  { printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu/usage.tsv"; }
 # konzoleto_dziennik MENU GRUPA ETYKIETA AKCJA — jeden wpis (kolumna i wiersz = 0 1, jak przy akcjach spoza siatki)

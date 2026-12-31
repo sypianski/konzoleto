@@ -6,12 +6,15 @@ The set name in the menu list ("prompty", "komendy", "praca", "sesja") is a key:
 usage log and the accent colours use it. Only what is drawn above the grid follows the language. The popup runs in a
 pseudo-terminal without the HERDR_* variables, with a temporary HOME, and is closed with Esc: nothing is sent anywhere.
 """
+import fcntl
 import os
 import pty
 import re
 import select
+import struct
 import sys
 import tempfile
+import termios
 import time
 import tomllib
 import unittest
@@ -30,11 +33,13 @@ def wheel_sets(path):
 
 
 class WheelTitle(unittest.TestCase):
-    def screen(self, lang, menu, only, direction=""):
+    def screen(self, lang, menu, only, direction="", size=None):
         """What the popup draws before it is closed with Esc (ANSI sequences removed)."""
         tmp = tempfile.mkdtemp()
         pid, fd = pty.fork()
         if pid == 0:
+            if size:                                                      # columns, rows
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
             env = {k: v for k, v in os.environ.items() if not k.startswith(("HERDR_", "KONZOLETO_", "LC_", "LANG"))}
             env.update(HOME=tmp, XDG_STATE_HOME=os.path.join(tmp, "state"), XDG_DATA_HOME=os.path.join(tmp, "data"),
                        XDG_CONFIG_HOME=os.path.join(tmp, "config"), KONZOLETO_LANG=lang, TERM="xterm-256color")
@@ -83,11 +88,23 @@ class WheelTitle(unittest.TestCase):
         english = self.screen("en", os.path.join(HERDR, "menu.en.tsv"), "prompty")
         self.assertIn("── prompts ──", english)
         self.assertNotIn("prompty", english)
-        self.assertIn("A send · B close", english)
+        self.assertIn("A send · X/Y variant", english)
         polish = self.screen("pl", os.path.join(HERDR, "menu.tsv"), "prompty")
         self.assertIn("── prompty ──", polish)
-        self.assertIn("A wyślij · B zamknij", polish)
+        self.assertIn("A wyślij · X/Y wariant", polish)
         self.assertNotIn("prompts", polish)
+
+    def test_a_field_shows_its_variants_in_full(self):
+        """The pointed field names what A, X and Y send; no caption of the default lists is cut."""
+        for lang, menu, up in (("en", "menu.en.tsv", ("where do we stand?", "what needs me?", "how is it going?")),
+                               ("pl", "menu.tsv", ("jak stoimy?", "co na mnie czeka?", "jak idzie?"))):
+            path = os.path.join(HERDR, menu)
+            shown = self.screen(lang, path, "prompty", "n", (28, 8))   # inside the frame of a 30 × 10 popup
+            for text in up[1:]:
+                self.assertIn(text, shown)
+            for row in tk._menu_rows(path):
+                if row[0] == "koło" and row[1].startswith("prompty+"):
+                    self.assertLessEqual(len(row[2].partition(" ")[2]), 22, row[2])
 
     def test_every_set_and_the_switcher(self):
         for name, english in SETS.items():

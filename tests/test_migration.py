@@ -264,6 +264,26 @@ class Installation(Base):
         self.assertIn("~/.config/konsoleto → ~/.config/konzoleto", out)
         self.assertNotIn("konsoleto", self.read(self.p(".local", "state", "steamdeck", "salto", "pliki")))
 
+    def test_another_item_updated_first_keeps_the_layout_service_and_the_menu_item(self):
+        """The recipe of menuo-deck knows nothing about them; without the move they would be gone until konsole-deck updates."""
+        self.update("menuo-deck")
+        units = self.p(".config", "systemd", "user")
+        self.assertTrue(os.path.isfile(units + "/konzoleto-uklad.service"))
+        self.assertFalse(os.path.exists(units + "/konsoleto-uklad.service"))
+        after = self.d.wywolania().split("disable --now konsoleto-uklad.service")[-1]
+        self.assertIn("enable konzoleto-uklad.service", after)
+        self.assertIn("start --no-block konzoleto-uklad.service", after)
+        self.assertIn(units + "/konzoleto-uklad.service", self.read(self.p(".local", "state", "steamdeck", "konsole-deck", "pliki")).splitlines())
+        self.assertIn(self.new + "/wspolne/uninstaller.sh", self.read(self.p(".local", "share", "applications", "konzoleto-uninstall.desktop")))
+
+    def test_a_service_that_was_off_stays_off(self):
+        self.d.atrapa("systemctl", 'echo "systemctl $*" >> "$ATRAPY_LOG"; case "$*" in *is-enabled*|*is-active*) exit 1 ;; esac')
+        self.update("menuo-deck")
+        self.assertTrue(os.path.isfile(self.p(".config", "systemd", "user", "konzoleto-uklad.service")))
+        after = self.d.wywolania().split("disable --now konsoleto-uklad.service")[-1]
+        self.assertNotIn("enable konzoleto-uklad.service", after)
+        self.assertNotIn("start --no-block konzoleto-uklad.service", after)
+
     def test_uninstalling_the_former_installation(self):
         self.d.run(["bash", os.path.join(self.old, "install.sh"), "deck", "--force", "--uninstall"], timeout=120)
         self.assertEqual(self.leftovers(), [])

@@ -499,7 +499,7 @@ tryb_polecenie() {
     esac
   fi
   case $w in
-    lokalnie) if declare -F zal_sprawdz >/dev/null; then zal_sprawdz host || return 1; fi   # install.sh ładuje zaleznosci.sh
+    lokalnie) if declare -F zal_sprawdz >/dev/null; then ZAL_HERDR_COMES=1 zal_sprawdz host || return 1; fi   # install.sh ładuje zaleznosci.sh
               tryb_herdr_lokalnie || return 1
               tryb_zapisz lokalnie && printf "$TRY_T_ZAPISANO\n" lokalnie "herdr $(tryb_wersja_przypieta)" ;;
     ssh)      tryb_polacz || return $? ;;

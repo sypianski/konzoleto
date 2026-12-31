@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cofa install.sh (profil Deck, nadpisania UI, skrót; cudze pliki sprzed instalacji wracają z kopii).
-# konsolerc: przywraca domyślny profil i paski.
+# konsolerc: wracają wartości sprzed instalacji (wspolne/konsolerc.sh), a bez nich domyślny profil i paski.
 # Pełne odinstalowanie (TASK-16): wyłącza i usuwa usługi frapo i konzoleto-uklad, usuwa flagę zdalnego debugowania (tylko
 # jeśli założył ją konzoleto: znacznik cef-flaga w ~/.local/state/steamdeck/konsole-deck/), a przy ZAMKNIĘTYM Steamie
 # przywraca pliki klienta z kopii *.konsole-bak (i usuwa kopie), zdejmuje układ pada ze Steam Input (apply_neptune.py usun)
@@ -15,6 +15,7 @@ set -euo pipefail
 . "$(dirname "$0")/../wspolne/migrate.sh"; migrate_run "$(dirname "$0")/.."   # an installation under the former name
 cd "$(dirname "$(readlink -f "$0")")"
 KOMPONENT=konsole-deck; . ../wspolne/kopia.sh   # ładuje też jezyk.sh
+. ../wspolne/konsolerc.sh                       # konsolerc_saved, konsolerc_restore
 . ../wspolne/zgoda.sh                          # zgoda_debug_wylacz, ZGODA_PLIK, ZGODA_STEAM
 . ../wspolne/czcionka.sh                       # czc_odinstaluj: usuwa tylko czcionkę wgraną przez konzoleto (TASK-21)
 . ../wspolne/theme.sh                          # THEME_FILE: the saved theme; theme_sunilo_remove
@@ -68,20 +69,10 @@ rm -f "$ZGODA_PLIK"
 theme_sunilo_remove
 rm -f "$THEME_FILE" "$THEME_DAY_FILE"
 czc_odinstaluj   # czcionka wgrana przez instalator (pliki z naszego stanu; cudzych w katalogu nie ruszamy)
+KONSOLERC_BEFORE=$(konsolerc_saved)
 zdejmij_wszystko
 if [ "$KDE" = 1 ]; then
-# only the values the installer writes: a different one was set by the user (or the installation never got that far)
-while IFS=: read -r group key ours; do
-  value=$(kreadconfig6 --file konsolerc --group "$group" --key "$key" 2>/dev/null || true)
-  case "|$ours|" in *"|$value|"*) [ -z "$value" ] || kwriteconfig6 --file konsolerc --group "$group" --key "$key" --delete || true ;; esac
-done <<'KEYS'
-Desktop Entry:DefaultProfile:Deck.profile|DeckLight.profile
-KonsoleWindow:ShowMenuBarByDefault:false
-KonsoleWindow:RememberWindowSize:false
-TabBar:TabBarVisibility:AlwaysHideTabBar
-MainWindow:MenuBar:Disabled
-MainWindow:StatusBar:Disabled
-KEYS
+konsolerc_restore "$KONSOLERC_BEFORE"      # only where our value still stands: a different one was set by the user
 # reguła KWin (pozostałe reguły, np. systemowa „1” dla klawiatury Steama, zostają)
 kwriteconfig6 --file kwinrulesrc --group konsole-deck --delete-group 2>/dev/null || true
 rules=$(kreadconfig6 --file kwinrulesrc --group General --key rules || true)

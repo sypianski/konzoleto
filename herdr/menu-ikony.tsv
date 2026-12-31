@@ -32,6 +32,12 @@ Commit the changes from this session, do not push.	📦	commit changes
 /rewind	⏪	/rewind
 /usage	📊	/usage
 /help	📖	/help
+/delegate…	📨	/delegate…
+/konzoleto-delegate…	📨	/konzoleto-delegate…
+/decide	🧭	/decide
+/konzoleto-decide	🧭	/konzoleto-decide
+/orchestrate	🎼	/orchestrate
+/konzoleto-orchestrate	🎼	/konzoleto-orchestrate
 /exit	🚪	/exit
 new_project	🆕	Nowy projekt
 add_project	🧷	Dodaj katalog

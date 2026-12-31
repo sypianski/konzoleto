@@ -24,7 +24,7 @@ def menu_names():
     """Menu = kolumny zakładki „menu” z listy (od 5 XI 2026 jest ich więcej niż prompty/komendy/akcje) + dawne nazwy z dziennika."""
     names = ["herdr", "akcje"]
     try:
-        for line in open(konzoleto_sciezki.menu_list(), encoding="utf-8"):
+        for line in konzoleto_sciezki.menu_lines(konzoleto_sciezki.menu_list()):
             p = line.split("\t")
             if p[0] == "menu" and len(p) > 1 and p[1] not in names:
                 names.append(p[1])

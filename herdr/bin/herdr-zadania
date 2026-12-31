@@ -136,9 +136,9 @@ def clean(value):
 def read_task(path):
     """(frontmatter, treść po nim) albo (None, "")."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             text = CONTROL.sub("", f.read())
-    except (OSError, UnicodeDecodeError):
+    except OSError:
         return None, ""
     if not text.startswith("---"):
         return None, ""
@@ -176,8 +176,9 @@ def number(task_id):
 def load_tasks(root):
     """Taski o statusie domyślnym (niezaczęte) jako lista słowników; waiting = zależności jeszcze nie Done."""
     try:
-        with open(os.path.join(root, "backlog", "config.yml"), encoding="utf-8") as f:
-            todo = str((yaml.safe_load(f) or {}).get("default_status") or "To Do")
+        with open(os.path.join(root, "backlog", "config.yml"), encoding="utf-8-sig", errors="replace") as f:
+            config = yaml.safe_load(f)
+        todo = str((config if isinstance(config, dict) else {}).get("default_status") or "To Do")
     except (OSError, yaml.YAMLError):
         todo = "To Do"
     tasks_dir = os.path.join(root, "backlog", "tasks")
@@ -296,6 +297,13 @@ def read_events(fd, tabmenu):
             os.close(r)
             os.close(w)
     return keys + wheel
+
+
+def toggle_all(picked, visible):
+    """Key `a`: marks all the visible tasks, or takes the marks off when all of them have one; marks hidden by the filter stay."""
+    if all(tid in picked for tid in visible):
+        return [tid for tid in picked if tid not in visible]
+    return picked + [tid for tid in visible if tid not in picked]
 
 
 def run_menu(tabmenu, project, tasks):
@@ -476,7 +484,7 @@ def run_menu(tabmenu, project, tasks):
                 elif e == "end":
                     cur = total - 1
                 elif e == "ch:a":
-                    picked[:] = [] if len(picked) == len(tasks) else [t["id"] for t in ordered]
+                    picked[:] = toggle_all(picked, [t["id"] for t in ordered])
                 elif e in ("enter", "ch: "):
                     if cur < len(ordered):
                         tid = ordered[cur]["id"]
@@ -565,4 +573,4 @@ def _dziennik(nazwa):
 if __name__ == "__main__":
     if "--lista" not in sys.argv[1:] and "--sucho" not in sys.argv[1:]:
         _dziennik("zadania")
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

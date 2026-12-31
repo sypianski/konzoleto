@@ -121,21 +121,11 @@ def frequent(menu, cols, skip=(), n=FREQ_N):
     skip = {norm(a) for a in skip}
     now = time.time()
     score, count = {}, {}
-    try:
-        with open(usage_log(), encoding="utf-8") as f:
-            for line in f:
-                p = line.rstrip("\n").split("\t")
-                if len(p) < 7 or p[1] not in menus:
-                    continue
-                try:
-                    age = now - time.mktime(time.strptime(p[0], "%Y-%m-%dT%H:%M:%S"))
-                except ValueError:
-                    continue
-                key = norm(p[6])
-                score[key] = score.get(key, 0.0) + next((w for limit, w in BUCKETS if age < limit), 0.1)
-                count[key] = count.get(key, 0) + 1
-    except OSError:
-        return []
+    for stamp, p in konzoleto_sciezki.usage_rows(usage_log()):
+        if p[1] in menus:
+            key = norm(p[6])
+            score[key] = score.get(key, 0.0) + next((w for limit, w in BUCKETS if now - stamp < limit), 0.1)
+            count[key] = count.get(key, 0) + 1
     items = {}
     for col in cols:
         for item in col:
@@ -171,7 +161,7 @@ def fill_dynamic(menu, cols, c):
 def directives(path):
     """Dyrektywy pliku (linie `#! nazwa [argumenty]`) jako słownik nazwa -> lista argumentów."""
     out = {}
-    for line in open(path, encoding="utf-8"):
+    for line in konzoleto_sciezki.read_lines(path):
         if line.startswith("#!"):
             parts = line[2:].split()
             if parts:
@@ -182,8 +172,8 @@ def directives(path):
 def load_tabs(path):
     """Plik z `#! zakładki`: lista (zakładka, grupy, kolumny) w kolejności pierwszego wystąpienia zakładki."""
     tabs = {}
-    for line in open(path, encoding="utf-8"):
-        line = line.rstrip("\n")
+    for line in konzoleto_sciezki.read_lines(path):
+        line = UNSAFE.sub("", line)
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         p = line.split("\t")
@@ -197,7 +187,13 @@ def load_tabs(path):
             continue            # „najczęstsze" robi tu zakładka „szybkie", nie znacznik w kolumnie
         groups = tabs.setdefault(p[0], {})
         groups.setdefault(p[1], []).append((label, action))
-    return [(t, list(g), [tidy(c) for c in g.values()]) for t, g in tabs.items()]
+    tidied = [(t, {n: tidy(c) for n, c in g.items() if selectable(c)}) for t, g in tabs.items()]
+    return [(t, list(g), list(g.values())) for t, g in tidied if g]
+
+
+def selectable(col):
+    """A column needs at least one row the cursor can stand on."""
+    return any(action is not None for _, action in col)
 
 
 def origins(tabs):
@@ -233,8 +229,8 @@ UNSAFE = re.compile("[\x05-\x08\x0b-\x1e\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066
 
 def load(path):
     names, cols = [], {}
-    for line in open(path, encoding="utf-8"):
-        line = UNSAFE.sub("", line.rstrip("\n"))
+    for line in konzoleto_sciezki.read_lines(path):
+        line = UNSAFE.sub("", line)
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         p = line.split("\t")
@@ -568,8 +564,7 @@ def fit_hint(hint, status, width):
 
 def main():
     if len(sys.argv) < 2 or not os.access(sys.argv[1], os.R_OK):
-        print(TXT["brak_pliku"] % (sys.argv[1] if len(sys.argv) > 1 else ""), file=sys.stderr)
-        time.sleep(2)
+        konzoleto_sciezki.say(TXT["brak_pliku"] % (sys.argv[1] if len(sys.argv) > 1 else ""))
         return 1
     path = sys.argv[1]
     prompt = sys.argv[2] if len(sys.argv) > 2 else "› "
@@ -588,7 +583,7 @@ def main():
         first = next((c[0][1] for t in tabs if t[0] == "prompty" for c in t[2][:1] if c), None)
         skip = [a for t in every if t[0] in hidden for c in t[2] for _, a in c if a] + ([first] if first else [])
         src = origins(tabs)                 # przed wstawieniem „szybkie": ma wskazywać zakładkę źródłową
-        quick = int(opts["szybkie"][0]) if opts.get("szybkie") else 0
+        quick = int(opts["szybkie"][0]) if opts.get("szybkie") and opts["szybkie"][0].isdigit() else 0
         if quick and (qt := quick_tab(tabs, set(opts.get("dziennik", [])) | {t[0] for t in tabs}, quick, "płasko" in opts, skip)):
             tabs.insert(0, qt)
         tab, col0 = 0, 0                    # NAZWA = zakładka albo grupa (kolumna) startowa
@@ -599,14 +594,10 @@ def main():
             if name in t[1]:
                 tab, col0 = i, t[1].index(name)
                 break
-        names, cols = tabs[tab][1], tabs[tab][2]
+        names, cols = (tabs[tab][1], tabs[tab][2]) if tabs else ([], [])
     else:
         names, cols = load(path)
-    if not cols:
-        print(TXT["pusta_lista"] % path, file=sys.stderr)
-        time.sleep(2)
-        return 1
-    if not tabs:
+    if cols and not tabs:
         marked = [i for i, col in enumerate(cols) if any(it[0] == DYN and it[1] == DYN for it in col)]
         if marked:
             fill_dynamic(name, cols, marked[0])
@@ -615,6 +606,11 @@ def main():
             if len(top) >= FREQ_MIN_ROWS:
                 names.insert(0, FREQ_COL)
                 cols.insert(0, top)
+        kept = [i for i, col in enumerate(cols) if selectable(col)]
+        names, cols = [names[i] for i in kept], [cols[i] for i in kept]
+    if not cols:
+        konzoleto_sciezki.say(TXT["pusta_lista"] % path)
+        return 1
 
     search = os.environ.get("HERDR_TABMENU_SEARCH") == "1" and len(tabs) <= 1
     all_names, all_cols = names, cols      # pełna siatka; names/cols pokazują w trybie szukania wyniki
@@ -918,4 +914,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    konzoleto_sciezki.popup(main)

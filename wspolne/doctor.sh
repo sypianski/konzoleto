@@ -22,6 +22,7 @@ DOC_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$DOC_REPO/wspolne/zgoda.sh"   # tylko funkcje czytające (zgoda_stan, _zgoda_slady, _zgoda_slowo)
 . "$DOC_REPO/wspolne/tryb.sh"    # tylko funkcje czytające (tryb_stan, tryb_host, wersje) i test hosta w trybie ssh
 . "$DOC_REPO/wspolne/czcionka.sh" # tylko czc_stan (wgrana | systemowa | brak | nd) i CZC_FONT
+. "$DOC_REPO/wspolne/konsole_version.sh"
 . "$DOC_REPO/wspolne/daemon.sh"   # read-only parts only: DAEMON_NAMES, daemon_source (whose installation a pad daemon is)
 
 # --- teksty -------------------------------------------------------------------------------------------------------
@@ -138,7 +139,7 @@ DOC_T_N_HERDR='herdr'
 DOC_T_D_HERDR_OK='%s, serwer odpowiada'
 DOC_T_D_HERDR_BEZ_SERWERA='%s, ale serwer nie odpowiada'
 DOC_T_C_HERDR_BEZ_SERWERA='uruchom herdr (sam serwer wstaje z pierwszą sesją) i powtórz doctor'
-DOC_T_D_HERDR_BRAK='herdr nie jest w PATH'
+DOC_T_D_HERDR_BRAK='nie ma herdr (ani w PATH, ani w ~/.local/bin)'
 DOC_T_C_HERDR_BRAK='zainstaluj herdr (README, „Maszyna z herdr”); skrypty herdr-* bez niego nic nie otworzą'
 DOC_T_D_HERDR_ND='nie ma herdr ani podlinkowanych skryptów (to nie maszyna z herdr)'
 DOC_T_N_SKRYPTY='skrypty herdr-*'
@@ -282,7 +283,7 @@ DOC_E_N_HERDR='herdr'
 DOC_E_D_HERDR_OK='%s, the server responds'
 DOC_E_D_HERDR_BEZ_SERWERA='%s, but the server does not respond'
 DOC_E_C_HERDR_BEZ_SERWERA='start herdr (the server comes up with the first session) and run doctor again'
-DOC_E_D_HERDR_BRAK='herdr is not in PATH'
+DOC_E_D_HERDR_BRAK='there is no herdr (neither in PATH nor in ~/.local/bin)'
 DOC_E_C_HERDR_BRAK='install herdr (README, "Machine with herdr"); the herdr-* scripts will not open anything without it'
 DOC_E_D_HERDR_ND='there is no herdr and no linked scripts (this is not a herdr machine)'
 DOC_E_N_SKRYPTY='herdr-* scripts'
@@ -414,7 +415,7 @@ _doc_deck() {
 _doc_bin() { printf '%s' "${KONZOLETO_BIN:-$HOME/.local/bin}"; }
 
 _doc_host() {
-  command -v herdr >/dev/null 2>&1 && return 0
+  [ -z "$(herdr_path)" ] || return 0
   local f l
   for f in "$DOC_REPO"/herdr/bin/*; do
     [ -f "$f" ] || continue
@@ -461,12 +462,12 @@ _doc_k_konsole() {
     if _doc_deck; then _doc_w uw "$DOC_T_N_KONSOLE" "$DOC_T_D_BRAK_KONSOLE" "$DOC_T_C_KONSOLE_NIEZNANA"; else _doc_w nd "$DOC_T_N_KONSOLE" "$DOC_T_D_BRAK_KONSOLE"; fi
     return
   fi
-  baz=$(head -1 "$DOC_REPO/konsole-deck/kxmlgui/KONSOLE_WERSJA" 2>/dev/null || true)
+  baz=$(konsole_versions "$DOC_REPO/konsole-deck/kxmlgui/KONSOLE_WERSJA")
   bie=$(_doc_wersja_konsole)
   if [ -z "$bie" ]; then _doc_w uw "$DOC_T_N_KONSOLE" "$DOC_T_D_KONSOLE_NIEZNANA" "$DOC_T_C_KONSOLE_NIEZNANA"
-  elif [ "$(cut -d. -f1,2 <<<"$bie")" != "$(cut -d. -f1,2 <<<"${baz:-?}")" ]; then
-    _doc_w uw "$DOC_T_N_KONSOLE" "$(printf "$DOC_T_D_KONSOLE_INNA" "$bie" "${baz:-?}")" "$DOC_T_C_KONSOLE_INNA"
-  else _doc_w ok "$DOC_T_N_KONSOLE" "$(printf "$DOC_T_D_KONSOLE_OK" "$bie" "${baz:-?}")"; fi
+  elif ! konsole_version_known "$bie" "$DOC_REPO/konsole-deck/kxmlgui/KONSOLE_WERSJA"; then
+    _doc_w uw "$DOC_T_N_KONSOLE" "$(printf "$DOC_T_D_KONSOLE_INNA" "$bie" "$baz")" "$DOC_T_C_KONSOLE_INNA"
+  else _doc_w ok "$DOC_T_N_KONSOLE" "$(printf "$DOC_T_D_KONSOLE_OK" "$bie" "$baz")"; fi
 }
 
 _doc_steam_dir() { printf '%s' "${KONZOLETO_STEAM_DIR:-$HOME/.local/share/Steam}"; }
@@ -663,10 +664,11 @@ _doc_k_uklad() {
 }
 
 _doc_k_herdr() {
-  local v
-  if command -v herdr >/dev/null 2>&1; then
-    v=$(timeout 5 herdr --version 2>/dev/null | head -1) || v=""
-    if timeout 5 herdr workspace list >/dev/null 2>&1; then _doc_w ok "$DOC_T_N_HERDR" "$(printf "$DOC_T_D_HERDR_OK" "${v:-herdr}")"
+  local v bin
+  bin=$(herdr_path)
+  if [ -n "$bin" ]; then
+    v=$(timeout 5 "$bin" --version 2>/dev/null | head -1) || v=""
+    if timeout 5 "$bin" workspace list >/dev/null 2>&1; then _doc_w ok "$DOC_T_N_HERDR" "$(printf "$DOC_T_D_HERDR_OK" "${v:-herdr}")"
     else _doc_w uw "$DOC_T_N_HERDR" "$(printf "$DOC_T_D_HERDR_BEZ_SERWERA" "${v:-herdr}")" "$DOC_T_C_HERDR_BEZ_SERWERA"; fi
   elif _doc_host; then _doc_w uw "$DOC_T_N_HERDR" "$DOC_T_D_HERDR_BRAK" "$DOC_T_C_HERDR_BRAK"
   else _doc_w nd "$DOC_T_N_HERDR" "$DOC_T_D_HERDR_ND"; fi

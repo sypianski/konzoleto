@@ -7,12 +7,14 @@ pulpitu; w bibliotece trybu gry potrzebny jest skrót w shortcuts.vdf. Wpis jest
 Steam zapisuje shortcuts.vdf przy wyjściu — stąd wymóg zamkniętego Steama. Kopia: shortcuts.vdf.herdr-bak.
 Wymaga vdf.py obok (kopiowany z ../../wspolne przez install-layout.sh).
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(HERE.parent.parent / "wspolne"))
 import vdf  # noqa: E402
 
 NAME = "Herdr"
@@ -46,7 +48,7 @@ def entry(idx, signed, icon, name=NAME, exe=EXE, startdir=STARTDIR, opcje=""):
 def main():
     if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0:
         sys.exit("✗ Steam działa — zapisze shortcuts.vdf po swojemu przy wyjściu. Zamknij go (steam -shutdown).")
-    pliki = sorted(Path.home().glob(".local/share/Steam/userdata/[1-9]*/config/shortcuts.vdf"))
+    pliki = sorted(Path(os.environ.get("KONZOLETO_STEAM_DIR") or Path.home() / ".local/share/Steam").glob("userdata/[1-9]*/config/shortcuts.vdf"))
     if not pliki:
         sys.exit("✗ brak shortcuts.vdf")
     top, signed = vdf.shortcut_appid(EXE, NAME)
@@ -64,7 +66,7 @@ def main():
         bak = path.with_name(path.name + ".herdr-bak")
         if not bak.exists():
             bak.write_bytes(raw)
-        path.write_bytes(vdf.bdumps(root))
+        vdf.write_file(path, vdf.bdumps(root))
         print(f"{path}: dodano skrót {NAME} (appid {top}, ikona {icon.name})")
 
 

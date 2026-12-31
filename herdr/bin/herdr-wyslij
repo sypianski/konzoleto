@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Wysyła linki i pliki na Decka w tle (Vivaldi przez ligilo, KOReader przez apertilo, linki aplikacji z link-apps.tsv ich programem), żeby popup menu mógł się od razu
+# Wysyła linki i pliki na Decka w tle (przeglądarka systemu albo hak open-link, pliki: hak open-file, linki aplikacji z link-apps.tsv ich programem), żeby popup menu mógł się od razu
 # zamknąć. Postęp i wynik to powiadomienia herdr w prawym górnym rogu („1/3 · nazwa", potem „Otwarte 3/3"),
 # szczegóły i błędy w dzienniku ~/.local/share/herdr-menu/otwieranie.log.
 # Użycie: herdr-wyslij link|plik|app:NAZWA POZYCJA…   (wołają herdr-ligilo i herdr-apertilo po wyborze w herdr-wybierak)
-# Pliki idą w odwrotnej kolejności: KOReader pokazuje jeden, więc pierwszy zaznaczony ma zostać na ekranie.
+# Dziennik nie zapisuje tego, co w adresie stoi po ? i # (bywają tam klucze dostępu), i sam się skraca.
+# Pliki idą w odwrotnej kolejności: czytnik pokazuje jeden, więc pierwszy zaznaczony ma zostać na ekranie.
 # Pracownik biegnie jako jednostka systemd --user, bo zwykłe tło ginie razem z popupem (herdr sprząta jego procesy).
 set -u
 
@@ -13,10 +14,8 @@ LOG="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-menu/otwieranie.log"
 mkdir -p "$(dirname "$LOG")"
 . "$(dirname "$(readlink -f "$0")")/../../wspolne/jezyk.sh" 2>/dev/null || jezyk_wybierz() { :; }
 # Interface texts: WYS_T_* in Polish, WYS_E_* in English; jezyk_wybierz copies the English ones when the language is en.
-WYS_T_VIVALDI="Vivaldi na Decku"
-WYS_E_VIVALDI="Vivaldi on the Deck"
-WYS_T_KOREADER="KOReader na Decku"
-WYS_E_KOREADER="KOReader on the Deck"
+WYS_T_FILE_DECK="Plik na Decku"
+WYS_E_FILE_DECK="File on the Deck"
 WYS_T_APP_DECK="%s na Decku"
 WYS_E_APP_DECK="%s on the Deck"
 WYS_T_BROWSER_ON="Przeglądarka na %s"
@@ -49,16 +48,17 @@ kind=$1; shift
 
 notify() { "$HERDR" notification show "$1" --body "$2" --position top-right --sound "${3:-none}" >/dev/null 2>&1; }
 log() { printf '%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*" >>"$LOG"; }
+if [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 262144 ]; then tail -n 500 "$LOG" >"$LOG.new" && mv "$LOG.new" "$LOG"; fi
 
 items=("$@")
 [ "$kind" = plik ] && { rev=(); for ((i = ${#items[@]} - 1; i >= 0; i--)); do rev+=("${items[i]}"); done; items=("${rev[@]}"); }
 n=${#items[@]}
+. "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
 case "$kind" in
-  link) title=$WYS_T_VIVALDI; tool="$BIN/ligilo" ;;
-  plik) title=$WYS_T_KOREADER; tool="$BIN/apertilo" ;;
-    app:*)       # an app from link-apps.tsv (format: herdr-ligilo); the program is a name in ~/.local/bin or a full path
+  link) title=$WYS_T_BROWSER_DECK; tool=$(konzoleto_hook open-link) ;;
+  plik) title=$WYS_T_FILE_DECK; tool=$(konzoleto_hook open-file) ;;
+  app:*)         # an app from link-apps.tsv (format: herdr-ligilo); the program is a name in ~/.local/bin or a full path
     app=${kind#app:}; printf -v title "$WYS_T_APP_DECK" "$app"
-    . "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
     tool=$(awk -F'\t' -v a="$app" '!/^#/ && $1 == a { print $3; exit }' "$(konzoleto_plik link-apps.tsv HERDR_LINK_APPS)" 2>/dev/null)
     [ -n "$tool" ] || exit 2
     tool=${tool/#\~/$HOME}; case "$tool" in /*) ;; *) tool=$BIN/$tool ;; esac ;;
@@ -67,17 +67,16 @@ esac
 
 # Without the opener program: on the Deck itself the system's default application, else a link over ssh the same way
 if [ ! -x "$tool" ] && [ "${kind%%:*}" != app ]; then
-  . "$(dirname "$(readlink -f "$0")")/../lib/sciezki.sh"
   if konzoleto_local; then tool=xdg-open; title=$WYS_T_THIS_DEVICE
-  elif [ "$kind" = link ]; then tool=open_over_ssh; title=$WYS_T_BROWSER_DECK; fi
+  elif [ "$kind" = link ]; then tool=open_over_ssh; fi
 fi
 open_over_ssh() { printf '%s\0' "$1" | ssh -o BatchMode=yes -o ConnectTimeout=8 "${KONZOLETO_DECK_HOST:-deck}" env DISPLAY=:1 xargs -0 xdg-open; }
 
-# Urządzenie, przy którym user siedzi (komandi-push --wykryj, adresy z hosty.tsv): przy Macu / MacBooku linki (także linki
-# aplikacji z link-apps.tsv) otwiera tam `open` przez ssh; pliki do KOReadera i nieznane
-# urządzenie zostają przy Decku jak dawniej. host: ssh-alias z rejestru.
+# Urządzenie, przy którym user siedzi (hak link-target): przy Macu / MacBooku linki (także linki
+# aplikacji z link-apps.tsv) otwiera tam `open` przez ssh; pliki i nieznane
+# urządzenie zostają przy Decku jak dawniej. Drugie słowo haka: alias ssh.
 MACHOST=""
-if [ "$kind" != plik ] && read -r dev machost < <("$BIN/komandi-push" --wykryj 2>/dev/null); then
+if [ "$kind" != plik ] && hook=$(konzoleto_hook link-target) && read -r dev machost < <("$hook" 2>/dev/null); then
   case "$dev" in
     mac|macbook)
       MACHOST=$machost
@@ -92,15 +91,15 @@ wywolaj() { if [ -n "$MACHOST" ]; then otworz_na_macu "$1"; elif [ "$tool" = ope
 ok=0; bad=()
 for ((i = 0; i < n; i++)); do
   item=${items[i]}
-  name=${item##*/}; [ "$kind" = link ] && name=${item#*://}
-    [ "${kind%%:*}" = app ] && { name=${item%%\?*}; name=${name%/}; name=${name##*/}; }
-
+  name=${item##*/}; logged=$item
+  if [ "$kind" != plik ]; then logged=${item%%[?#]*}; name=${logged#*://}; name=${name##*@}; logged=${item%%://*}://$name; fi
+  [ "${kind%%:*}" = app ] && { name=${name%/}; name=${name##*/}; }
   [ ${#name} -gt 60 ] && name="${name:0:59}…"
   notify "$title" "$((i + 1))/$n · $name"
   if out=$(wywolaj "$item" 2>&1); then
-    ok=$((ok + 1)); log "$kind	OK	$item"
+    ok=$((ok + 1)); log "$kind	OK	$logged"
   else
-    bad+=("$name"); log "$kind	BŁĄD	$item	$(printf '%s' "$out" | tr '\n\t' '  ' | cut -c1-300)"
+    bad+=("$name"); log "$kind	BŁĄD	$logged	$(printf '%s' "${out//"$item"/"$logged"}" | tr '\n\t' '  ' | cut -c1-300)"
   fi
 done
 

@@ -16,8 +16,12 @@ Kody: 0 = zrobione albo nic do zrobienia, 10 = ustawienie użytkownika zostawion
 wypisuje wołający skrypt (wspolne/tryb.sh), więc tu stdout jest pusty.
 """
 import os
+import re
 import sys
 import tomllib
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import konfig_herdr  # noqa: E402  (table headers, atomic write)
 
 ZNACZNIK = "# konzoleto: przypięta wersja herdr (install.sh herdr-lokalnie) — bez sprawdzania nowszych"
 LINIA = "version_check = false"
@@ -32,10 +36,10 @@ def wylacz(tekst):
         return None, 10
     linie = tekst.split("\n")
     if "update" in dane:
-        i = next(n for n, l in enumerate(linie) if l.strip() == "[update]")
+        i = next(n for n, l in enumerate(linie) if re.match(r"\s*\[\s*update\s*\]", l))
         linie[i + 1:i + 1] = [ZNACZNIK, LINIA]
     else:
-        i = next((n for n, l in enumerate(linie) if l.startswith("[")), None)
+        i = next(iter(konfig_herdr.header_lines(linie)), None)
         nowe = [ZNACZNIK, "[update]", LINIA, ""]
         if i is None:
             if linie and linie[-1] == "":
@@ -94,9 +98,8 @@ def main(argv):
         print("herdr config: TOML: %s" % (str(e) or "[update]"), file=sys.stderr)
         return 1
     if nowy is not None and not dry:
-        os.makedirs(os.path.dirname(os.path.abspath(cfg)), exist_ok=True)
-        with open(cfg, "w", encoding="utf-8") as f:
-            f.write(nowy)
+        real = os.path.realpath(cfg)
+        konfig_herdr.write_file(real, nowy, real)
     return kod
 
 

@@ -9,12 +9,14 @@ Nothing here starts a service, opens a device or talks to Steam."""
 import importlib.util
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
 import unittest
+import unittest.mock
 
 import test_konzoleto as tk   # the module, not its classes: importing the classes would run their tests here again
 
@@ -456,6 +458,52 @@ class OtherInstallation(FakeDeck):
         self.assertEqual(self.read(self.bin("rado")), "# the other repository installed its version again\n")
 
 
+class SafeInstallAndRemoval(FakeDeck):
+    """What the audit of 31 December 2026 found: a crash right after the start, an interrupted update, the services and backups
+    of a take-over, Butiko's markers."""
+
+    def test_a_service_that_dies_right_after_the_start_is_not_called_running(self):
+        self.d.atrapa("systemctl", 'echo "systemctl $*" >> "$ATRAPY_LOG"; case "$*" in *is-active*) exit 3 ;; esac')
+        r = self.install("rado")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("rado działa", r.stdout)
+        self.assertIn("journalctl --user -u rado -n 30", r.stderr)
+
+    def test_an_interrupted_update_stays_ours(self):
+        self.install("rado")
+        sums = os.path.join(self.state("rado"), "installed.sha256")
+        self.write(sums, "".join("0" * 64 + "\t" + p + "\n" for p in (self.bin("rado"), self.unit("rado"))))   # of the former version
+        self.assertIn("zainstalowany z tego repo", self.root("status").stdout)
+        self.assertEqual(self.install("rado").returncode, 0)
+        self.assertNotIn("0" * 64, self.read(sums))
+
+    def test_only_the_services_that_were_on_come_back(self):
+        """An installation from before the units were renamed runs as rado-deck.service; that one has to start again."""
+        self.d.atrapa("systemctl", 'echo "systemctl $*" >> "$ATRAPY_LOG"; case "$*" in *is-enabled*rado-deck*) exit 0 ;; *is-enabled*) exit 1 ;; esac')
+        self.other_installation("rado", legacy_unit=True)
+        os.remove(self.unit("rado"))
+        self.assertEqual(self.install("rado", "--take-over").returncode, 0)
+        u = self.uninstall("rado")
+        self.assertIn("przywrócona i uruchomiona poprzednia instalacja", u.stdout)
+        after = self.d.wywolania().split("disable --now rado.service")[-1]
+        self.assertIn("enable rado-deck.service", after)
+        self.assertIn("restart rado-deck.service", after)
+        self.assertNotIn("enable rado.service", after)
+
+    def test_a_second_take_over_loses_no_backup(self):
+        self.other_installation("rado")
+        self.install("rado", "--take-over")
+        self.write(self.bin("rado"), "# the second version from the other repository\n")
+        r = self.install("rado", "--take-over")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        copies = self.p(".local", "state", "konzoleto", "daemon-copies")
+        (found,) = [os.path.join(b, n) for b, _d, names in os.walk(copies) for n in names]
+        self.assertEqual(self.read(found), "# installed from another repository\n")
+        self.assertIn(found, r.stdout)
+        self.uninstall("rado")
+        self.assertEqual(self.read(self.bin("rado")), "# the second version from the other repository\n")
+
+
 class RootInstaller(FakeDeck):
     def test_targets_help_and_removal(self):
         r = self.root("salto", KONZOLETO_STEAM_ZGODA="nie")
@@ -603,6 +651,28 @@ class ButikoOnTheDeck(FakeDeck):
         self.assertEqual(self.read(os.path.join(self.marks, "konsole-deck.commit")).strip(), head)
         self.assertFalse(os.path.exists(os.path.join(self.marks, "rado-deck.commit")))
 
+    @tk.needs_git_clone
+    def test_removal_takes_the_marker_and_only_of_what_is_gone(self):
+        head = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        self.entries()
+        for name in NAMES:
+            self.install(name)
+            self.write(os.path.join(self.marks, STORE_ID[name] + ".commit"), head + "\n")
+        self.uninstall("rado")
+        self.assertFalse(os.path.exists(os.path.join(self.marks, "rado-deck.commit")))
+        self.assertTrue(os.path.isfile(self.entry("rado")), "the entry stays: the store offers the installation again")
+        self.entries("--remove")                    # deck --uninstall --no-daemons: salto still works and gets its updates
+        self.assertTrue(os.path.isfile(self.entry("salto")))
+        self.assertTrue(os.path.isfile(os.path.join(self.marks, "saltilo-deck.commit")))
+        self.assertFalse(os.path.exists(self.entry("rado")))
+
+    def test_removal_leaves_the_marker_of_another_repo(self):
+        self.install("rado")
+        marker = os.path.join(self.marks, "rado-deck.commit")
+        self.write(marker, "b" * 40 + "\n")
+        self.uninstall("rado")
+        self.assertTrue(os.path.isfile(marker))
+
     def test_recipe_installs_under_the_stores_ids(self):
         for name in NAMES:
             r = self.recipe(STORE_ID[name])
@@ -685,6 +755,90 @@ class NeverFatal(unittest.TestCase):
         self.assertGreater(rado.FULL, rado.DEAD)
         rado.apply_config({"dead": 6000, "full": 9000})
         self.assertEqual((rado.DEAD, rado.FULL), (6000, 9000))
+
+    def test_an_unexpected_error_does_not_end_the_daemon(self):
+        class Enough(BaseException):
+            pass
+        for name in NAMES:
+            daemon, starts, pauses = load(name), [], []
+            daemon.log = lambda *a: None
+
+            def serve():
+                starts.append(1)
+                if len(starts) == 4:
+                    raise Enough
+                raise ValueError("strange")
+            daemon.serve = serve
+            real, daemon.time.sleep = daemon.time.sleep, pauses.append
+            try:
+                self.assertRaises(Enough, daemon.run_forever)
+            finally:
+                daemon.time.sleep = real
+            self.assertEqual(pauses, [2.0, 4.0, 8.0], name)
+
+    def serve_reports(self, daemon, reports, until, **patches):
+        """serve() with a socket in place of the pad: reports are sent every 4 ms from a thread, then silence."""
+        import socket
+        import threading
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        ours.setblocking(False)
+
+        class Stop(BaseException):
+            pass
+        fds = [os.dup(ours.fileno())]
+        daemon.open_deck = lambda: fds.pop() if fds else None
+        daemon.log = lambda *a: None
+        for k, v in patches.items():
+            setattr(daemon, k, v)
+
+        def send():
+            for r in reports:
+                theirs.send(r)
+                time.sleep(0.004)
+        t = threading.Thread(target=send)
+        t.start()
+        end, real = time.monotonic() + until, daemon.select.select
+
+        def select(r, w, x, timeout=None):
+            if time.monotonic() > end:
+                raise Stop
+            return real(r, w, x, min(timeout, 0.05))
+        with unittest.mock.patch.object(daemon.select, "select", select):
+            self.assertRaises(Stop, daemon.serve)
+        t.join()
+        ours.close()
+        theirs.close()
+
+    def test_rado_stops_when_the_pad_goes_quiet(self):
+        rado, clicks = load("rado"), []
+
+        def report(y, r2):
+            b = bytearray(64)
+            b[0:3] = rado.DECK_REPORT
+            struct.pack_into("<h", b, rado.AXIS_Y, y)
+            struct.pack_into("<h", b, rado.TRIGGER_R, r2)
+            return bytes(b)
+
+        def xdotool(*a):
+            if a[0] == "click":
+                clicks.append(time.monotonic())
+            return "konsole\n"
+        start = time.monotonic()
+        self.serve_reports(rado, [report(0, 0)] * 5 + [report(32000, 32000)] * 100, 1.6, xdotool=xdotool, ext_pad_paths=lambda: [])
+        self.assertGreater(len(clicks), 5)
+        self.assertLess(max(clicks) - start, 1.2, "the scrolling must end with the reports")
+
+    def test_salto_sees_a_paddle_although_it_sleeps_between_reads(self):
+        salto, switched = load("salto"), []
+        on, off = bytearray(64), bytearray(64)
+        for b in (on, off):
+            b[0:3] = salto.DECK_REPORT
+        byte, bit = salto.R4
+        on[byte] |= 1 << bit
+        self.serve_reports(salto, [bytes(off)] * 20 + [bytes(on)] * 60 + [bytes(off)] * 20, 0.9, switch=switched.append,
+                           snapshot=lambda: ([5, 6], 5), load_order=lambda: [5, 6], save_order=lambda m: None,
+                           open_pads=lambda p: {}, park_pointer=lambda switched=False: False, steam_ui=lambda *a, **k: None)
+        self.assertEqual(switched, [6])
 
     def test_salto_order_file(self):
         salto = load("salto")

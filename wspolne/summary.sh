@@ -13,6 +13,7 @@ SUM_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$SUM_REPO/wspolne/tryb.sh"       # tryb_stan
 . "$SUM_REPO/wspolne/theme.sh"      # theme_current
 . "$SUM_REPO/wspolne/companions.sh" # companion_state, companion_available
+. "$SUM_REPO/wspolne/konsole_version.sh"
 . "$SUM_REPO/wspolne/daemon.sh"     # DAEMON_NAMES, daemon_source (read-only: whose installation a pad daemon is)
 
 # --- teksty (PL w SUM_T_*, EN w SUM_E_*; wybór języka: jezyk.sh) --------------------------------------------------------
@@ -129,7 +130,7 @@ summary_deck() {
   if _sum_installed konsole-deck "$HOME/.local/share/kxmlgui5/konsole/sessionui.rc"; then
     did+=("$SUM_T_RC")
   else
-    missing+=("$(printf "$SUM_T_NO_RC" "$(head -1 "$repo/konsole-deck/kxmlgui/KONSOLE_WERSJA" 2>/dev/null || true)")")
+    missing+=("$(printf "$SUM_T_NO_RC" "$(konsole_versions "$repo/konsole-deck/kxmlgui/KONSOLE_WERSJA")")")
   fi
   if _sum_installed menuo-deck "$HOME/.config/menuo-deck/tmux.conf"; then did+=("$SUM_T_TMUX"); fi
 
