@@ -42,6 +42,7 @@ The Deck layout, as in the cheat sheet that opens when ≡ is held (`herdr/sciag
 | Button | Action |
 |---|---|
 | A + →  ·  R5 | new window |
+| R1 + Y | start an agent |
 | A + ↓ | new pane |
 | A + ← | open project |
 | A + ↑ | new project |
@@ -72,7 +73,6 @@ The Deck layout, as in the cheat sheet that opens when ≡ is held (`herdr/sciag
 | Button | Action |
 |---|---|
 | ≡ held | this cheat sheet (in the footer) |
-| R1 + Y | spare, does nothing |
 | L1 + L3 | spare, does nothing |
 | R1 + L3 | spare, does nothing |
 | ··· | Steam quick access menu |

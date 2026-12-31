@@ -100,6 +100,7 @@ menu	komendy	/rewind
 menu	komendy	/usage
 menu	komendy	/help
 menu	komendy	/exit
+menu	okna i projekty	Uruchom agenta	herdr:start_agent
 menu	okna i projekty	Nowy projekt	herdr:new_project
 menu	okna i projekty	Dodaj katalog	herdr:add_project
 menu	okna i projekty	Otwórz projekt	herdr:open_project

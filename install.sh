@@ -21,6 +21,7 @@
 #                                                  replaced without --take-over
 #   bash install.sh skills [--uninstall]           optional skills for Claude Code from skills/ (delegate, decide, orchestrate), on the
 #                                                  machine where the agents run; `host` asks about them once (wspolne/skills.sh)
+#   bash install.sh customize                      the prompt with which your own agent fits the menu to you (wspolne/customize.sh)
 #   bash install.sh art [--take-over] [--uninstall] Steam library artwork of the "konzoleto" shortcut (covers, hero, logo, icon
 #                                                  from art/; konsole-deck/steam-input/shortcut_art.py). `deck` installs it too;
 #                                                  images from another source are never replaced without --take-over
@@ -79,6 +80,8 @@ INS_T_POMOC='konzoleto — instalator. Jedno wejście dla obu stron układu:
                                                  istniejące zostaje bez zmian)
   bash install.sh skills [--uninstall]           skille dla Claude Code (delegate, decide, orchestrate; po angielsku) tam, gdzie działają
                                                  agenci; `host` pyta o nie raz. Własne skille o tych nazwach zostają bez zmian
+  bash install.sh customize                      prompt dla Twojego agenta: dopasowuje menu do agentów, skilli i języka, których
+                                                 używasz (pokazuje go i pyta, czy uruchomić agenta)
 
 Butiko (sklep na Decku) aktualizuje konzoleto przyciskiem „Aktualizuj”; instaluje je `deck` (bez: --no-butiko).
 Układ Steam Input wgrywa się tylko, gdy się zmienił, a restart Steama, którego wymaga, odkłada usługa konzoleto-uklad
@@ -128,6 +131,8 @@ INS_E_POMOC='konzoleto — installer. One entry point for both sides of the setu
                                                  konzoleto; an existing one is left as it is)
   bash install.sh skills [--uninstall]           skills for Claude Code (delegate, decide, orchestrate) on the machine where the agents
                                                  run; `host` asks about them once. Your own skills with these names stay as they are
+  bash install.sh customize                      a prompt for your agent: it fits the menu to the agents, skills and language you
+                                                 use (shows it and asks whether to start an agent)
 
 Butiko (the store on the Deck) updates konzoleto with an "Update" button; `deck` installs it (without it: --no-butiko).
 The Steam Input layout is applied only when it has changed, and the Steam restart it needs is deferred by the
@@ -154,7 +159,7 @@ czy_steamos() { _zal_czy_steamos; }   # wspolne/zaleznosci.sh (KONZOLETO_OS_RELE
 
 # an installation made under the former technical name moves first; the clone may move with it
 move_former() { . "$HERE/wspolne/migrate.sh"; migrate_run "$HERE"; HERE=$(cd "$HERE" && pwd -P); }
-case $cel in salto|rado|art|tryb|herdr-lokalnie|polacz|czcionka|theme|motyw|steam-zgoda|diktilo|butiko|skills) move_former ;; esac
+case $cel in salto|rado|art|tryb|herdr-lokalnie|polacz|czcionka|theme|motyw|steam-zgoda|diktilo|butiko|skills|customize) move_former ;; esac
 
 case $cel in
   deck)
@@ -213,6 +218,10 @@ case $cel in
   skills)
     . "$HERE/wspolne/skills.sh"
     skills_command "${rest[@]+"${rest[@]}"}" || exit $?
+    ;;
+  customize)
+    . "$HERE/wspolne/customize.sh"
+    customize_command "${rest[@]+"${rest[@]}"}" || exit $?
     ;;
   diktilo|butiko)
     . "$HERE/wspolne/companions.sh"

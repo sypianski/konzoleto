@@ -41,15 +41,17 @@ height = "80%"
 command = "$HOME/.local/bin/herdr-menu narzędzia"
 description = "To samo menu kontekstowe „narzędzia” co pod przytrzymaniem L3 (skrót bezpośredni dla pada: R1 + D-pad ↓, ctrl+alt+a); zakładka komendy ze / zostaje pod `` ` f ``"
 
+[[keys.command]]
+key = "ctrl+alt+y"
+type = "popup"
+width = "70%"
+height = "80%"
+command = "$HOME/.local/bin/herdr-start-agent"
+description = "Uruchom agenta AI: zainstalowani agenci, nowa rozmowa / kontynuuj / wznów (skrót bezpośredni dla pada: R1 + Y)"
+
 # Rezerwy na padzie (konsole-deck, 2026-11-07): akordy już są w układzie Steam Input, a klawisz wiąże się tu z „true”.
 # Podmiana akcji = zmiana type/command w danym bloku + `herdr server reload-config`, bez instalacji układu i restartu Steama.
 # Bez wiązania ESC+Ctrl+litera poleciałoby do panelu, więc zostawiaj blok i wtedy, gdy akcji nie ma.
-[[keys.command]]
-key = "ctrl+alt+y"
-type = "shell"
-command = "true"
-description = "Rezerwa: R1 + Y na padzie (nic nie robi)"
-
 [[keys.command]]
 key = "ctrl+alt+n"
 type = "shell"

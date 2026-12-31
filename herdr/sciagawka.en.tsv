@@ -29,6 +29,7 @@ menu i koła	L3 trzymane  ·  R1 + ↓	tools menu	L3 held  ·  R1 + ↓
 menu i koła	R3	backlog tasks
 menu i koła	L1 + R3	Claude Code mode
 okna i projekty	A + →  ·  R5	new window
+okna i projekty	R1 + Y	start an agent
 okna i projekty	A + ↓	new pane
 okna i projekty	A + ←	open project
 okna i projekty	A + ↑	new project
@@ -49,7 +50,6 @@ widok	L1 + prawa ← →	sidebar narrower · wider	L1 + right ← →
 widok	L1 · R1	menu group
 widok	prawy trackpad	mouse	right trackpad
 -	≡ trzymane	this cheat sheet (in the footer)	≡ held
--	R1 + Y	spare, does nothing
 -	L1 + L3	spare, does nothing
 -	R1 + L3	spare, does nothing
 -	···	Steam quick access menu

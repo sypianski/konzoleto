@@ -291,7 +291,7 @@ class Delegate(Base):
         self.assertNotIn("[close]", self.d.wywolania())
 
     def test_wrong_arguments_open_nothing(self):
-        for args, env in ((("--model", "--danger"), {}), (("--model", "a b"), {}), (("--skill", "x;y"), {}), (("--what",), {}), (("--env", "x"), {}),
+        for args, env in ((("--model", "--danger"), {}), (("--model", "a b"), {}), (("--about", "--settings=x"), {}), (("--skill", "x;y"), {}), (("--what",), {}), (("--env", "x"), {}),
                           (("--kind", "codex", "--skill", "ux"), {}), (("--layout", "left"), {}), ((), {"HERDR_ENV": ""})):
             self.assertEqual(self.go(*args, check=False, **env).returncode, 2, args)
         self.assertNotRegex(self.d.wywolania(), r"\[(create|split|start)\]")

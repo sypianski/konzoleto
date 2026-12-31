@@ -102,6 +102,7 @@ menu	komendy	/rewind
 menu	komendy	/usage
 menu	komendy	/help
 menu	komendy	/exit
+menu	okna i projekty	Start an agent	herdr:start_agent
 menu	okna i projekty	New project	herdr:new_project
 menu	okna i projekty	Add a directory	herdr:add_project
 menu	okna i projekty	Open project	herdr:open_project

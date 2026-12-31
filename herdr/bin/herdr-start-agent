@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Start an AI agent without typing: a popup with the installed agents, each with "new conversation", "continue the last one"
+and "choose from the list" (herdr-wybierak). Item "Start an agent" of the menu under B and R1 + Y on the pad (ctrl+alt+y).
+
+Usage: herdr-start-agent            (the pane comes from HERDR_ACTIVE_PANE_ID)
+Agents: agents.tsv (variable HERDR_AGENTS_TSV, ~/.config/konzoleto, <repo>/private, herdr/), the format is in its header.
+
+Where it starts: in the current pane when an idle shell stands there, otherwise in a new window in the directory of the project.
+The command is never typed into a running program: anything that is not certainly an idle shell means a new window.
+The herdr server may have a short PATH, so the PATH of the login shell and the usual user directories are searched too.
+"""
+import glob
+import os
+import pwd
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import herdr_window  # noqa: E402
+import konzoleto_sciezki  # noqa: E402
+from herdr_window import herdr  # noqa: E402
+
+PICKER = os.environ.get("HERDR_WYBIERAK") or os.path.join(HERE, "herdr-wybierak")
+SHELLS = {"bash", "fish", "zsh", "sh", "dash", "ksh"}
+# Install locations of the agents that are often missing from the PATH of a service; ~ and * are expanded
+USER_DIRS = ("~/.local/bin", "~/bin", "~/.npm-global/bin", "~/.claude/local", "~/.kimi-code/bin", "~/.opencode/bin", "~/.bun/bin",
+             "~/.local/share/pnpm", "~/.cargo/bin", "~/.volta/bin", "~/.nvm/versions/node/*/bin", "/usr/local/bin",
+             "/home/linuxbrew/.linuxbrew/bin")
+CLEAR_LINE = "\x05\x15"         # Ctrl+E, Ctrl+U: a half-typed line in the shell must not merge with the command
+
+TXT = konzoleto_sciezki.Teksty({
+    "title": ("uruchom agenta", "start an agent"),
+    "verb": ("uruchom", "start"),
+    "new": ("nowa rozmowa", "new conversation"),
+    "continue": ("kontynuuj ostatnią", "continue the last one"),
+    "resume": ("wznów z listy", "choose from the list"),
+    "none": ("Nie znalazłem żadnego agenta AI na tej maszynie.", "No AI agent found on this machine."),
+    "looked_for": ("Szukane programy: %s", "Programs looked for: %s"),
+    "what_to_do": ("Zainstaluj agenta (np. Claude Code: https://claude.com/claude-code), zaloguj się w nim i otwórz to menu ponownie.",
+                   "Install an agent (e.g. Claude Code: https://claude.com/claude-code), log in to it and open this menu again."),
+    "own_list": ("Innego agenta dopisz w ~/.config/konzoleto/agents.tsv (wzór: %s).",
+                 "Add another agent in ~/.config/konzoleto/agents.tsv (template: %s)."),
+    "close": ("Enter zamyka ", "Enter closes "),
+    "failed": ("Nie udało się otworzyć nowego okna.", "Could not open a new window."),
+})
+KINDS = ("new", "continue", "resume")
+
+
+def read_agents(path):
+    """[(name, program, {kind: command})]; lines without a program or without any command are skipped."""
+    agents = []
+    for line in konzoleto_sciezki.read_lines(path):
+        if not line.strip() or line.startswith("#"):
+            continue
+        cols = [konzoleto_sciezki.clean(c).strip() for c in line.split("\t")]
+        commands = {kind: cmd for kind, cmd in zip(KINDS, cols[2:]) if cmd}
+        if cols[0] and len(cols) > 1 and cols[1] and commands:
+            agents.append((cols[0], cols[1], commands))
+    return agents
+
+
+def login_shell_path():
+    """PATH as the login shell of the user sees it, or "" (fish joins a quoted path variable with colons as well)."""
+    try:
+        shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell
+        r = subprocess.run([shell, "-lc", 'printf "\\n%s" "$PATH"'], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=3, start_new_session=True)
+    except (OSError, KeyError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.rsplit("\n", 1)[-1]
+
+
+def find_installed(agents):
+    """The installed agents. A program found only in USER_DIRS gets its full path in the commands: the shell of the pane may
+    not have that directory in PATH."""
+    path = os.pathsep.join(p for p in (os.environ.get("PATH", ""), login_shell_path()) if p)
+    extra = os.pathsep.join(d for pattern in USER_DIRS for d in sorted(glob.glob(os.path.expanduser(pattern)), reverse=True))
+    found = []
+    for name, program, commands in agents:
+        if not shutil.which(program, path=path):
+            full = shutil.which(program, path=extra) if extra else None
+            if not full:
+                continue
+            commands = {kind: shlex.quote(full) + cmd[len(program):] if cmd.split()[0] == program else cmd
+                        for kind, cmd in commands.items()}
+        found.append((name, program, commands))
+    return found
+
+
+def is_idle_shell(pane, info):
+    """Certain that the pane shows a shell waiting for a command: no agent, and the only foreground process is the interactive
+    shell of the pane itself (a script run by a shell has an argument that is not an option)."""
+    if not pane or not info or info.get("agent"):
+        return False
+    proc = herdr("pane", "process-info", "--pane", pane).get("process_info") or {}
+    front = proc.get("foreground_processes") or []
+    shell = proc.get("shell_pid")
+    if not shell or proc.get("foreground_process_group_id") != shell or len(front) != 1 or front[0].get("pid") != shell:
+        return False
+    argv = front[0].get("argv") or []
+    return (os.path.basename(front[0].get("name") or "").lstrip("-") in SHELLS and bool(argv)
+            and all(a.startswith("-") and a != "-c" for a in argv[1:]))
+
+
+def start(pane, command):
+    """Type the command into the idle shell of the pane or into the shell of a new window. False: no window could be opened."""
+    info = herdr("pane", "current", "--pane", pane).get("pane") or {} if pane else {}
+    if is_idle_shell(pane, info):
+        herdr_window.type_command(pane, CLEAR_LINE + command)
+        return True
+    workspace = info.get("workspace_id")
+    cwd = info.get("foreground_cwd") or info.get("cwd") or os.path.expanduser("~")
+    if workspace:
+        cwd = herdr_window.project_directory(workspace, cwd)
+    return herdr_window.run_in_new_window(command, workspace, cwd)
+
+
+def pick(agents):
+    """The chosen command, or None (closed without a choice). SystemExit when the picker failed; it has said why itself."""
+    choices = []
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".tsv") as f:
+        for name, _program, commands in agents:
+            f.write("#=\t%s\n" % name)
+            for kind in KINDS:
+                if kind in commands:
+                    f.write("agent\t%s\t%d\t%s\n" % (TXT[kind], len(choices), commands[kind]))
+                    choices.append(commands[kind])
+        f.flush()
+        r = subprocess.run([PICKER, f.name, TXT["title"], TXT["verb"]], stdout=subprocess.PIPE, text=True)
+    if r.returncode:
+        sys.exit(r.returncode)
+    lines = r.stdout.split()          # several marked items: one popup starts one agent, the first marked
+    return choices[int(lines[0])] if lines and lines[0].isdigit() and int(lines[0]) < len(choices) else None
+
+
+def message(*lines):
+    print("\n\n".join(lines) + "\n")
+    try:
+        input(TXT["close"])
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
+def _dziennik(name):
+    konzoleto_sciezki.dziennik("zdarzenie", name, name, "zdarzenie:" + name)     # learning in the pad cheat sheet
+
+
+def main():
+    _dziennik("start-agent")
+    listed = read_agents(konzoleto_sciezki.plik("agents.tsv", "HERDR_AGENTS_TSV"))
+    agents = find_installed(listed)
+    if not agents:
+        message(TXT["none"], TXT["looked_for"] % ", ".join(a[1] for a in listed), TXT["what_to_do"],
+                TXT["own_list"] % konzoleto_sciezki.default_file("agents.tsv"))
+        return 1
+    command = pick(agents)
+    if command and not start(os.environ.get("HERDR_ACTIVE_PANE_ID") or os.environ.get("HERDR_PANE_ID"), command):
+        konzoleto_sciezki.say(TXT["failed"])
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    konzoleto_sciezki.popup(main)

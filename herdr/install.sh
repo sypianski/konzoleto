@@ -204,5 +204,9 @@ fi
 # the optional skills for Claude Code (skills/): asked about once; the uninstallation takes back only our unchanged files
 if [ "$dry" != 1 ]; then
   . "$HERE/../wspolne/skills.sh"
-  if [ "$tryb" = uninstall ]; then skills_remove; else skills_offer; fi
+  if [ "$tryb" = uninstall ]; then skills_remove
+  else
+    skills_offer
+    . "$HERE/../wspolne/customize.sh"; customize_hint
+  fi
 fi

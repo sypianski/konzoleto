@@ -39,6 +39,7 @@ menu i koła	L3 trzymane  ·  R1 + ↓	menu narzędzia	joystick.click.Long_Press
 menu i koła	R3	zadania z backlogu	right_joystick.click.Full_Press=F10	zdarzenie/zadania
 menu i koła	L1 + R3	tryb Claude Code	right_joystick~modeshift.click.Full_Press=Shift+TAB	-
 okna i projekty	A + →  ·  R5	nowe okno	dpad.dpad_east.Chord.10=F7 switch.button_back_right.Full_Press=F7	zdarzenie/nowe-okno
+okna i projekty	R1 + Y	uruchom agenta	button_diamond.button_y.Chord.2=Ctrl+Alt+Y	zdarzenie/start-agent
 okna i projekty	A + ↓	nowy panel	dpad.dpad_south.Chord.10=F2	zdarzenie/split_right
 okna i projekty	A + ←	otwórz projekt	dpad.dpad_west.Chord.10=F5	projekty/*
 okna i projekty	A + ↑	nowy projekt	dpad.dpad_north.Chord.10=F12	zdarzenie/new_project
@@ -59,7 +60,6 @@ widok	L1 + prawa ← →	pasek boczny węższy · szerszy	right_joystick~modeshi
 widok	L1 · R1	grupa w menu	switch.left_bumper.Start_Press=Ctrl+Alt+F switch.right_bumper.Start_Press=Ctrl+Alt+O	-
 widok	prawy trackpad	mysz	right_trackpad.click.Full_Press=mouse_button:LEFT	-
 -	≡ trzymane	ta ściągawka (w stopce)	switch.button_escape.Long_Press=F1	-
--	R1 + Y	rezerwa, nic nie robi	button_diamond.button_y.Chord.2=Ctrl+Alt+Y	-
 -	L1 + L3	rezerwa, nic nie robi	joystick.click.Chord.1=Ctrl+Alt+N	-
 -	R1 + L3	rezerwa, nic nie robi	joystick.click.Chord.2=Ctrl+Alt+U	-
 -	···	menu szybkiego dostępu Steama	switch.button_capture.Full_Press=system_key_1	-

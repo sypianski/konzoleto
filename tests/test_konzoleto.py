@@ -91,7 +91,7 @@ class UkladyPada(unittest.TestCase):
 class SciezkiDanych(unittest.TestCase):
     """Lookup order of the data files: variable → ~/.config/konzoleto → <repo>/private → default in herdr/ (by language for
     menu.tsv and skroty.tsv). Bash (lib/sciezki.sh) and Python (lib/konzoleto_sciezki.py) must give the same path."""
-    NAMES = ("menu.tsv", "skroty.tsv", "kimi-mapa.tsv", "menu-ikony.tsv", "profile-urzadzen.tsv", "project-categories.tsv",
+    NAMES = ("menu.tsv", "skroty.tsv", "kimi-mapa.tsv", "menu-ikony.tsv", "profile-urzadzen.tsv", "project-categories.tsv", "agents.tsv",
              "sciagawka.tsv", "urzadzenia.tsv")
 
     def _env(self, home, env_extra=None):
@@ -2012,7 +2012,7 @@ class Urzadzenia(unittest.TestCase):
 _AUTHOR_ONLY = ("dirigez", "decidez", "delegez", "/ux", "sypian", "tail", "100.", "projekti", "tiket", "porhomo",
                 "retumilo", "sforna", "cc-migruj", "himalaya", "convo", "dumpado", "utensili", "aparati")
 _DEFAULT_DATA = ("menu.tsv", "menu.en.tsv", "skroty.tsv", "skroty.en.tsv", "menu-ikony.tsv", "kimi-mapa.tsv",
-                 "project-categories.tsv")
+                 "project-categories.tsv", "agents.tsv")
 
 
 def _menu_rows(path):

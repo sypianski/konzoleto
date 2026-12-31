@@ -28,6 +28,8 @@ case $kind in claude|codex) ;; *) fail "unknown agent: $kind (claude|codex)" ;; 
 case $layout in auto|tab|right|down) ;; *) fail "unknown layout: $layout (auto|tab|right|down)" ;; esac
 case $model in -*|*[!A-Za-z0-9._:/@\[\]-]*) fail "not a model name: $model" ;; esac
 case $skill in -*|*[!A-Za-z0-9:_-]*) fail "not a skill name: $skill" ;; esac
+# The sentence opens the prompt argument, so a leading dash would make the agent program read it as an option.
+case $about in -*) fail "--about must not start with a dash: $about" ;; esac
 [ -z "$skill" ] || [ "$kind" = claude ] || fail "--skill works only with --kind claude"
 [ "${HERDR_ENV:-}" = 1 ] && [ -n "${HERDR_PANE_ID:-}" ] || fail "this session does not run in herdr"
 [ -f "$file" ] || fail "no such task file: $file"

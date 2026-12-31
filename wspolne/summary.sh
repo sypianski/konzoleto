@@ -14,6 +14,7 @@ SUM_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$SUM_REPO/wspolne/theme.sh"      # theme_current
 . "$SUM_REPO/wspolne/companions.sh" # companion_state, companion_available
 . "$SUM_REPO/wspolne/konsole_version.sh"
+. "$SUM_REPO/wspolne/customize.sh"  # CUS_CONFIG
 . "$SUM_REPO/wspolne/daemon.sh"     # DAEMON_NAMES, daemon_source (read-only: whose installation a pad daemon is)
 
 # --- teksty (PL w SUM_T_*, EN w SUM_E_*; wybór języka: jezyk.sh) --------------------------------------------------------
@@ -62,6 +63,7 @@ SUM_T_N_STEAM_SHORTCUT='KONZOLETO_SKROT=1 bash %s/install.sh deck   # skrót „
 SUM_T_N_DAEMON='bash %s/install.sh %s            # demon %s'
 SUM_T_N_DAEMON_TAKEOVER='bash %s/install.sh %s --take-over   # tylko jeśli chcesz zastąpić tamtą instalację %s wersją z konzoleto'
 SUM_T_N_REOPEN='zamknij wszystkie okna Konsole i otwórz ją ponownie'
+SUM_T_N_CUSTOMIZE='bash %s/install.sh customize     # prompt, którym Twój agent dopasuje menu do Ciebie (przy ssh: na tamtej maszynie)'
 SUM_T_N_MORE='bash %s/install.sh doctor        # gdy coś nie działa;  --help: pozostałe polecenia (motyw, status)'
 
 SUM_E_TITLE='konzoleto %s: installation on the Deck finished'
@@ -109,6 +111,7 @@ SUM_E_N_STEAM_SHORTCUT='KONZOLETO_SKROT=1 bash %s/install.sh deck   # "konzoleto
 SUM_E_N_DAEMON='bash %s/install.sh %s            # the %s daemon'
 SUM_E_N_DAEMON_TAKEOVER='bash %s/install.sh %s --take-over   # only if you want to replace that installation of %s with the one from konzoleto'
 SUM_E_N_REOPEN='close all Konsole windows and open it again'
+SUM_E_N_CUSTOMIZE='bash %s/install.sh customize     # a prompt with which your agent fits the menu to you (over ssh: on that machine)'
 SUM_E_N_MORE='bash %s/install.sh doctor        # when something does not work;  --help: other commands (theme, status)'
 jezyk_wybierz SUM
 
@@ -205,7 +208,9 @@ summary_deck() {
   else
     missing+=("$SUM_T_NO_MODE"); next=("$(printf "$SUM_T_N_MODE" "$repo")" "${next[@]+"${next[@]}"}")
   fi
-  next+=("$SUM_T_N_REOPEN" "$(printf "$SUM_T_N_MORE" "$repo")")
+  next+=("$SUM_T_N_REOPEN")
+  case $state in lokalnie|ssh) [ -e "$CUS_CONFIG/menu.tsv" ] || next+=("$(printf "$SUM_T_N_CUSTOMIZE" "$repo")") ;; esac
+  next+=("$(printf "$SUM_T_N_MORE" "$repo")")
 
   echo
   printf -- "── $SUM_T_TITLE ──\n" "$(cat "$repo/VERSION" 2>/dev/null || echo '?')"

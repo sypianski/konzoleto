@@ -68,6 +68,15 @@ def outside_file(name, variable=None):
     return ""
 
 
+def hook(event):
+    """Path of an own program for the event, or "" (konzoleto_hook of sciezki.sh, where the events are listed)."""
+    for directory in (CONFIG, PRIVATE):
+        path = os.path.join(directory, "hooks", event)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return ""
+
+
 def menu_list():
     return plik("menu.tsv", "HERDR_MENU_LIST")
 

@@ -8,7 +8,7 @@
 #                                                    (another directory: $KONZOLETO_PRIVATE_DIR)
 #   4. <repo>/herdr/<file>                           neutral default shipped with the repo; menu.tsv and skroty.tsv have an
 #                                                    English twin (menu.en.tsv, skroty.en.tsv) used when the language is English
-# Files: menu.tsv, menu-ikony.tsv, skroty.tsv, kimi-mapa.tsv, profile-urzadzen.tsv and urzadzenia.tsv (ssh source address → device
+# Files: menu.tsv, menu-ikony.tsv, skroty.tsv, kimi-mapa.tsv, agents.tsv, profile-urzadzen.tsv and urzadzenia.tsv (ssh source address → device
 # name; the repo ships only urzadzenia.przyklad.tsv, keep real addresses in ~/.config/konzoleto/urzadzenia.tsv).
 # menu-ikony.tsv is taken from next to the menu list and, when missing there, by the same order.
 
@@ -39,7 +39,8 @@ konzoleto_plik() {
 
 # konzoleto_hook EVENT — path of an own program for the event (<overlay>/hooks/EVENT, executable), code 1 = there is none.
 # Events: menu-action (an unknown `herdr:NAME` from the menu list), open-link and open-file (herdr-wyslij: the program that
-# opens one address or one PDF/EPUB), link-target (prints "mac|macbook SSH-ALIAS" when links should open there), sidebar-changed.
+# opens one address or one PDF/EPUB), link-target (prints "mac|macbook SSH-ALIAS" when links should open there), sidebar-changed,
+# window-env (prints NAME=value lines: the environment of a window in which konzoleto types a command; herdr_window.py).
 konzoleto_hook() {
   local directory
   for directory in "$KONZOLETO_CONFIG" "$KONZOLETO_PRIVATE"; do

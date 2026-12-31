@@ -1,0 +1,11 @@
+# agents.tsv — the AI agents offered by "Start an agent" (popup herdr-start-agent: the menu under B, R1 + Y on the pad).
+# Columns: name<TAB>program<TAB>new conversation<TAB>continue the last one<TAB>choose one from a list. An empty column = no such item.
+# The first word of a command has to be the program from the second column; only agents whose program is installed are shown,
+# in the order of this file. Your own list: copy this file to ~/.config/konzoleto/agents.tsv (it is used as a whole).
+# Only options confirmed by --help of the program are here: agy --resume needs an id, gemini --resume a number or "latest".
+Claude Code	claude	claude	claude --continue	claude --resume
+Codex	codex	codex	codex resume --last	codex resume
+Antigravity	agy	agy	agy --continue	
+Gemini CLI	gemini	gemini	gemini --resume latest	
+Kimi Code	kimi	kimi	kimi --continue	kimi --session
+OpenCode	opencode	opencode		

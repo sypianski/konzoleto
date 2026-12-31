@@ -56,13 +56,17 @@ bez terminala tylko podpowiada `install.sh tryb` (z `KONZOLETO_HERDR=1` instaluj
 instaluje i nie loguje: zrób to sam na maszynie, na której działa herdr. `bash install.sh doctor` pokazuje tryb, osiągalność
 hosta (tryb ssh), wersję lokalnego herdr względem przypiętej i to, czy `claude` jest w PATH (tryb lokalnie).
 
+Agenta uruchomisz bez klawiatury: **R1 + Y** albo „Uruchom agenta” w menu pod B pokazuje zainstalowanych agentów (Claude Code,
+Codex, Antigravity, Gemini CLI, Kimi Code, OpenCode) i dla każdego nową rozmowę oraz, gdy program to umie, kontynuację ostatniej
+i wybór z listy. Agent startuje w bieżącym panelu, gdy stoi w nim pusta powłoka, a w innym wypadku w nowym oknie projektu.
+
 ## Układ repo
 
 | Katalog | Gdzie działa | Co zawiera |
 |---|---|---|
 | `konsole-deck/` | Deck | profil Konsole, schematy kolorów, paski ukryte przez `kxmlgui`, reguła KWin, **układy Steam Input** (`steam-input/`: generatory `gen*.py`, `apply_neptune.py`, gotowe `controller_*_konsole.vdf` dla Decka, DualSense, Xbox, Switch Pro, 8BitDo). Opis przycisków: [`konsole-deck/README.md`](konsole-deck/README.md) |
 | `menuo-deck/` | Deck | tmux ze `set-clipboard on`, żeby zaznaczenie w herdr trafiało do schowka Decka; `start.sh` startuje herdr lokalnie albo przez ssh, gdy wybrano tryb |
-| `herdr/` | maszyna z herdr | skrypty w `herdr/bin/` (`herdr-*`: menu, koła, wybieraki, ściągawka skrótów pada, wysyłka linków i plików na Decka), `config-pad.toml` (akordy pada dla herdr) i **domyślne dane**: `menu.tsv` + `menu.en.tsv` (pozycje menu i kół, po polsku i angielsku), `menu-ikony.tsv`, `skroty.tsv` + `skroty.en.tsv` (prompty pod akordami), `kimi-mapa.tsv`, `project-categories.tsv` (kategorie kreatora projektów), `profile-urzadzen.tsv`, `urzadzenia.przyklad.tsv` (przykład tabeli adresów urządzeń), `sciagawka.tsv` + `sciagawka.en.tsv` (treść ściągawki pod przytrzymanym ≡), `lib/` (rozwiązywanie ścieżek, scalanie configu) |
+| `herdr/` | maszyna z herdr | skrypty w `herdr/bin/` (`herdr-*`: menu, koła, wybieraki, ściągawka skrótów pada, wysyłka linków i plików na Decka), `config-pad.toml` (akordy pada dla herdr) i **domyślne dane**: `menu.tsv` + `menu.en.tsv` (pozycje menu i kół, po polsku i angielsku), `menu-ikony.tsv`, `skroty.tsv` + `skroty.en.tsv` (prompty pod akordami), `kimi-mapa.tsv`, `agents.tsv` (agenci AI do uruchomienia), `project-categories.tsv` (kategorie kreatora projektów), `profile-urzadzen.tsv`, `urzadzenia.przyklad.tsv` (przykład tabeli adresów urządzeń), `sciagawka.tsv` + `sciagawka.en.tsv` (treść ściągawki pod przytrzymanym ≡), `lib/` (rozwiązywanie ścieżek, scalanie configu) |
 | `wspolne/` | Deck / host | `tryb.sh` (`install.sh tryb`, `herdr-lokalnie`, `polacz`: skąd herdr; `blok_ssh.py` = blok w `~/.ssh/config`), `kopia.sh` (instalacja z kopią zapasową i deinstalacją), `zaleznosci.sh` (sprawdzenie zależności), `doctor.sh` (`install.sh doctor`: diagnostyka i raport do zgłoszenia), `vdf.py` i `steaminput.py` (klocki układów Steam Input) |
 | `daemons/` | Deck | demony pada czytające kontroler z hidraw: `salto` (L4/R4 = przełączanie aplikacji) i `rado` (R2 + lewa gałka = kółko myszy, stuknięcie R2 = skok do agenta); program, usługa użytkownika, instalator i testy każdego. Opis i ustawienia: [`daemons/README.md`](daemons/README.md) |
 | `butiko/` | Deck | wpisy `apps.d/` (konzoleto, Menuo, Salto, Rado) i przepis dla sklepu Butiko (`nakladka.sh`, `wpisy.sh`) |
@@ -300,6 +304,7 @@ Repo dostarcza neutralne domyślne, a wszystko własne leży **poza nim, w nakł
 | `menu-ikony.tsv` | | ikony pozycji; szukany najpierw obok wybranej listy |
 | `skroty.tsv` | `HERDR_SKROTY_TSV` | ponumerowane prompty dla własnych skrótów klawiatury: `herdr-menu skrot N` w `config-pad.toml` nakładki |
 | `kimi-mapa.tsv` | `HERDR_KIMI_MAPA` | odpowiedniki komend ze `/` w panelu z Kimi Code |
+| `agents.tsv` | `HERDR_AGENTS_TSV` | agenci AI w oknie „uruchom agenta” i ich komendy (format w nagłówku pliku) |
 | `project-categories.tsv` | `HERDR_PROJECT_CATEGORIES` | katalogi-kategorie w kreatorze nowego projektu |
 | `profile-urzadzen.tsv` | `HERDR_PROFILE_TSV` | układ paska bocznego herdr zależnie od urządzenia |
 | `urzadzenia.tsv` | `HERDR_URZADZENIA_TSV` | adresy urządzeń; tylko w nakładce, repo ma sam przykład |
@@ -309,6 +314,12 @@ wersję w chwili użycia: `KONZOLETO_LANG=pl|en`, plik `~/.config/konzoleto/lang
 angielski). Tak samo wybierają teksty popupów (ściągawka pod ≡, menu, potwierdzenia; angielskie opisy skrótów ściągawki
 są w `herdr/sciagawka.en.tsv`, brak wiersza = polski opis). **Własne pliki nie są tłumaczone**: etykiety i prompty zostają
 takie, jak je wpisano.
+
+**Najprościej: prompt dla Twojego agenta.** Domyślne menu zakłada Claude Code oraz język angielski albo polski. `bash install.sh customize`
+(na maszynie, na której działa herdr) pokazuje prompt ([`wspolne/customize-prompt.md`](wspolne/customize-prompt.md)), z którym agent
+sprawdza, jakich agentów i skilli używasz, zadaje kilka pytań, pokazuje plan i po Twojej zgodzie dopasowuje menu, w razie potrzeby
+tłumacząc je i skille konzoleto na Twój język. Zmienia tylko pliki nakładki i te skille, a przedtem robi ich kopię. Polecenie pyta też,
+czy od razu uruchomić agenta z tym promptem (domyślnie „nie”).
 
 **Własne menu.** Skopiuj domyślną listę do nakładki i edytuj kopię:
 
@@ -359,6 +370,7 @@ nie zna Twojego sprzętu ani narzędzi:
 | `link-target` | wypisuje `mac ALIAS-SSH`, gdy linki mają się teraz otwierać na Macu; brak wyniku = na Decku |
 | `menu-action` | pozycja menu `herdr:NAZWA`, której konzoleto nie zna: argument to nazwa, w środowisku są `HERDR`, `PANE`, `WS`, `TAB`, `CWD`; kod 127 = to nie moja nazwa |
 | `sidebar-changed` | po zmianie szerokości albo profilu paska bocznego herdr |
+| `window-env` | wypisuje wiersze `NAZWA=wartość`: środowisko okna, w którym konzoleto zaraz wpisze polecenie (np. start agenta). Przydatny, gdy Twoja powłoka otwiera na starcie własne menu |
 
 **Wróć do poprzedniej rozmowy.** `herdr-wroc` przełącza między dwiema ostatnimi rozmowami z agentem. Instalacja go nie włącza: historię
 rozmów prowadzi program `herdr-fokus-historio`, który musi działać stale, a skrót wybierasz sam. Usługa

@@ -56,13 +56,18 @@ neither installs it nor logs it in: do that yourself on the machine where herdr 
 whether the host is reachable (ssh mode), the local herdr version against the pinned one and whether `claude` is in PATH
 (lokalnie mode).
 
+An agent starts without a keyboard: **R1 + Y**, or "Start an agent" in the menu under B, shows the installed agents (Claude Code,
+Codex, Antigravity, Gemini CLI, Kimi Code, OpenCode), each with a new conversation and, where the program can do it, continuing the
+last one and choosing from a list. The agent starts in the current pane when an idle shell stands there, otherwise in a new window of
+the project.
+
 ## Repo layout
 
 | Directory | Where it runs | What it contains |
 |---|---|---|
 | `konsole-deck/` | Deck | Konsole profile, colour schemes, toolbars hidden through `kxmlgui`, a KWin rule, **Steam Input layouts** (`steam-input/`: the `gen*.py` generators, `apply_neptune.py`, ready-made `controller_*_konsole.vdf` files for the Deck, DualSense, Xbox, Switch Pro, 8BitDo). Description of the buttons: [`konsole-deck/README.md`](konsole-deck/README.md) (in Polish) |
 | `menuo-deck/` | Deck | tmux with `set-clipboard on`, so a selection made in herdr lands in the Deck's clipboard; `start.sh` starts herdr locally or over ssh once a mode is chosen |
-| `herdr/` | machine running herdr | the scripts in `herdr/bin/` (`herdr-*`: menus, wheels, pickers, the pad shortcut cheat sheet, sending links and files to the Deck), `config-pad.toml` (the pad chords for herdr) and the **default data**: `menu.tsv` + `menu.en.tsv` (menu items and wheel fields, in Polish and English), `menu-ikony.tsv`, `skroty.tsv` + `skroty.en.tsv` (prompts under chords), `kimi-mapa.tsv`, `project-categories.tsv` (categories of the project wizard), `profile-urzadzen.tsv`, `urzadzenia.przyklad.tsv` (an example table of device addresses), `sciagawka.tsv` + `sciagawka.en.tsv` (the content of the cheat sheet shown while ≡ is held), `lib/` (path resolution, config merging) |
+| `herdr/` | machine running herdr | the scripts in `herdr/bin/` (`herdr-*`: menus, wheels, pickers, the pad shortcut cheat sheet, sending links and files to the Deck), `config-pad.toml` (the pad chords for herdr) and the **default data**: `menu.tsv` + `menu.en.tsv` (menu items and wheel fields, in Polish and English), `menu-ikony.tsv`, `skroty.tsv` + `skroty.en.tsv` (prompts under chords), `kimi-mapa.tsv`, `agents.tsv` (the AI agents to start), `project-categories.tsv` (categories of the project wizard), `profile-urzadzen.tsv`, `urzadzenia.przyklad.tsv` (an example table of device addresses), `sciagawka.tsv` + `sciagawka.en.tsv` (the content of the cheat sheet shown while ≡ is held), `lib/` (path resolution, config merging) |
 | `wspolne/` | Deck / host | `tryb.sh` (`install.sh tryb`, `herdr-lokalnie`, `polacz`: where herdr comes from; `blok_ssh.py` = the block in `~/.ssh/config`), `kopia.sh` (installation with backup, and uninstallation), `zaleznosci.sh` (dependency check), `doctor.sh` (`install.sh doctor`: diagnostics and a report for issues), `vdf.py` and `steaminput.py` (building blocks of the Steam Input layouts) |
 | `daemons/` | Deck | the pad daemons that read the controller from hidraw: `salto` (L4/R4 = switching apps) and `rado` (R2 + left stick = mouse wheel, a tap of R2 = jump to the agent); the program, user service, installer and tests of each. Description and settings: [`daemons/README.en.md`](daemons/README.en.md) |
 | `butiko/` | Deck | `apps.d/` entries (konzoleto, Menuo, Salto, Rado) and the recipe for the Butiko store (`nakladka.sh`, `wpisy.sh`) |
@@ -316,6 +321,7 @@ and there is nothing to resolve.
 | `menu-ikony.tsv` | | item icons; looked for next to the chosen list first |
 | `skroty.tsv` | `HERDR_SKROTY_TSV` | numbered prompts for keyboard shortcuts of your own: `herdr-menu skrot N` in the overlay's `config-pad.toml` |
 | `kimi-mapa.tsv` | `HERDR_KIMI_MAPA` | equivalents of the `/` commands in a pane running Kimi Code |
+| `agents.tsv` | `HERDR_AGENTS_TSV` | the AI agents in the "start an agent" popup and their commands (the format is in the file's header) |
 | `project-categories.tsv` | `HERDR_PROJECT_CATEGORIES` | the category directories of the new-project wizard |
 | `profile-urzadzen.tsv` | `HERDR_PROFILE_TSV` | the herdr sidebar layout per device |
 | `urzadzenia.tsv` | `HERDR_URZADZENIA_TSV` | device addresses; only in an overlay, the repo has just an example |
@@ -325,6 +331,12 @@ the version at the moment of use: `KONZOLETO_LANG=pl|en`, the file `~/.config/ko
 other than Polish = English). The popup texts are chosen the same way (the cheat sheet under ≡, the menu, confirmations;
 the English cheat sheet descriptions are in `herdr/sciagawka.en.tsv`, a missing row falls back to the Polish one).
 **Your own files are not translated**: labels and prompts stay as you wrote them.
+
+**The easiest way: a prompt for your agent.** The default menu assumes Claude Code and English or Polish. `bash install.sh customize`
+(on the machine that runs herdr) shows a prompt ([`wspolne/customize-prompt.md`](wspolne/customize-prompt.md)) with which the agent
+looks at the agents and skills you use, asks a few questions, shows a plan and, after your yes, fits the menu to you; if you want, it
+also translates the menu and the konzoleto skills into your language. It changes only the overlay files and those skills, and backs
+them up first. The command also asks whether to start an agent with the prompt right away (default "no").
 
 **Your own menu.** Copy the default list into the overlay and edit the copy:
 
@@ -376,6 +388,7 @@ does not know your hardware or tools:
 | `link-target` | prints `mac SSH-ALIAS` when links should open on a Mac now; no output = on the Deck |
 | `menu-action` | a menu item `herdr:NAME` that konzoleto does not know: the argument is the name, the environment has `HERDR`, `PANE`, `WS`, `TAB`, `CWD`; exit code 127 = not my name |
 | `sidebar-changed` | after the width or the profile of the herdr sidebar changed |
+| `window-env` | prints `NAME=value` lines: the environment of a window in which konzoleto is about to type a command (e.g. starting an agent). Useful when your shell opens a menu of its own at the start |
 
 **Back to the previous conversation.** `herdr-wroc` switches between the last two conversations with an agent. The installer does
 not turn it on: the history is kept by the program `herdr-fokus-historio`, which has to run all the time, and the shortcut is your

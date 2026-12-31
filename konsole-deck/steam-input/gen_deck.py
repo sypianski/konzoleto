@@ -111,8 +111,8 @@ R1_LAYER = {
     # R1+X = kasuj JEDNO słowo (Alt+Backspace; od 2026-11-25, decyzja usera: ten sam modyfikator co skok o słowo R1+←/→;
     # drugi, wygodniejszy akord obok R2+X). Jedno słowo na wciśnięcie X, bez powtarzania przy trzymaniu.
     "button_x": key(ALT, "BACKSPACE", label="R1+X kasuj słowo"),
-    # Rezerwa na przyszłość (2026-11-07): ctrl+alt+y jest w config.toml herdr wiązane z „true” (nic nie robi); podmiana akcji
-    # = edycja tamtego wiązania + herdr server reload-config, bez instalacji układu i restartu Steama.
+    # Start an AI agent: herdr binds ctrl+alt+y to herdr-start-agent (herdr/config-pad.toml). The label in Steam still says
+    # "rezerwa": changing it changes the layout and restarts Steam, so leave it for the next real change of the layout.
     "button_y": key(CTRL, ALT, "Y", label="R1+Y rezerwa"),
 }
 
