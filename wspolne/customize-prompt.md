@@ -32,7 +32,7 @@ List every file you will create or change. Know these limits and do not promise 
   else, and tell me which ones my other agents lack. Check the help or the official documentation, do not guess; what you
   cannot check, ask me about instead of removing it. Ordinary prompts work with every agent.
 - Only with Claude Code: the jump to the start of the last answer (hold R3) and the konzoleto skills (`delegate`, `decide`,
-  `orchestrate`). Lists of links and commands from the conversation work with other agents too, but read them from the
+  `orchestrate`, `queue`). Lists of links and commands from the conversation work with other agents too, but read them from the
   screen.
 - konzoleto's own windows exist only in English and Polish (`~/.config/konzoleto/lang`: `en` or `pl`).
 
@@ -54,7 +54,7 @@ List every file you will create or change. Know these limits and do not promise 
   add rows for the new texts (one emoji each).
 - `agents.tsv`: the agents offered by "Start an agent" (menu item `herdr:start_agent`). To change the list, copy
   `herdr/agents.tsv` to `~/.config/konzoleto/`; that copy is used as a whole.
-- Skills to translate: only `delegate`, `decide`, `orchestrate` (or `konzoleto-…`) that konzoleto installed, listed in
+- Skills to translate: only `delegate`, `decide`, `orchestrate`, `queue` (or `konzoleto-…`) that konzoleto installed, listed in
   `~/.local/state/steamdeck/skills/installed.sha256`. Translate `SKILL.md` in place; keep `name`, commands, options, paths
   and status words, and keep the English trigger phrases next to the translated ones. Tell me first: a changed skill counts
   as mine, so konzoleto no longer updates or removes it.

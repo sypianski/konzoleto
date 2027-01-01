@@ -179,6 +179,7 @@ case "$action" in
   open_link)     exec "$BIN/herdr-ligilo" "$PANE" ;;    # linki z rozmowy w panelu → przeglądarka na Decku
   copy_cmd)      exec "$BIN/herdr-kopiilo" "$PANE" ;;   # polecenia zaproponowane przez sesję → schowek (OSC 52)
   name_tabs)     "$BIN/herdr-nomizilo" --tlo "$WS" ;;     # w tle; karty → jedno słowo wg treści (LLM), wynik jako powiadomienie herdr
+  queue)         exec "$BIN/herdr-queue" ;;               # commands left by an agent: read, approve, run in a new window
   start_agent)   exec "$BIN/herdr-start-agent" ;;         # installed AI agents: new conversation, continue, resume
   new_project)   exec "$BIN/herdr-new-project" ;;
   add_project)   exec "$BIN/herdr-add-project" ;;

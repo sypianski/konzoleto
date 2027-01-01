@@ -41,7 +41,7 @@ Konsole zostają). Wyłączenie skrótów jest niesprawdzone na żywym Decku.
 | Akord pada | Skrót Konsole | Stan |
 |---|---|---|
 | L1 + L3 (`Ctrl+Alt+N`, rezerwa) | następny profil | wyłączony |
-| R1 + L3 (`Ctrl+Alt+U`, rezerwa) | wysyłanie ZModem | wyłączony |
+| R1 + L3 (`Ctrl+Alt+U`, polecenia do uruchomienia) | wysyłanie ZModem | wyłączony |
 | X + D-pad ↓ (`F3`, zamknij panel) | szukaj dalej (czynny po użyciu paska szukania) | wyłączony |
 | puszczenie lewej gałki (`Ctrl+Shift+F11`, koło „komendy”) | poprzedni podzielony terminal (od Konsole 26.04, czynny tylko przy podzielonym widoku) | wyłączony |
 | L1 + prawa gałka ← / → (`Ctrl+Shift+F1` / `Ctrl+Shift+F2`, szerokość paska bocznego) | panele wtyczek Quick Commands i SSH Manager | **zostaje**: akcje wtyczek nie mają nazwy, więc żaden plik ustawień ich nie wyłączy. Stoją tylko w menu „Wtyczki” ukrytego paska menu; z kodu Qt wynika, że przy ukrytym pasku i bez globalnego menu sesji (tryb gry) skrót się nie uruchamia, ale w trybie pulpitu może. Pewne rozwiązanie to inne klawisze w układzie pada |
@@ -123,7 +123,8 @@ Przyciski twarzy (od 2026-11-04): **A trzymane = „otwórz”, X trzymane = „
 | R1 + D-pad ← / → | skok o słowo w lewo / w prawo (Ctrl+←/→; od 2026-11-25). Chord z `chord_button` 2 na `dpad_west` i `dpad_east` (`chorded(..., r1=…)`); dopóki R1 jest wciśnięte, strzałka nie leci pojedynczo. Szybki odpowiednik przytrzymywania strzałki; skok o słowo jest też na R2 + lewa gałka ←/→. **Niezweryfikowane na żywo** (wymaga wgrania układu) |
 | L5 + R5 naraz, 0,5 s | **dawniej fidbek głosowy** (od 2026-11-21 fidbek jest na L4 + R4, wiersz wyżej; opis zostaje jako historia). Od 2026-11-07 demon `diktilo-deck`: pierwsze przytrzymanie zaczyna nagranie ze zrzutem ekranu, kolejne wysyła tiket do backlogu repo steamdeck). Łopatki mają w układzie `Full_Press` przy puszczeniu i atrapę `Long_Press` 300 ms, więc F6/F7 nie lecą. L3 + R3 wróciły do swoich akcji (akord `Chord` z `chord_button` 20/9 zostaje w układzie, ale przeciekał na żywo i nie jest już potrzebny w Konsole). Dyktowanie wszędzie, także w Konsole, to View + ≡ |
 | Uruchom agenta | **R1 + Y** (`ctrl+alt+y`): lista zainstalowanych agentów AI, nowa rozmowa / kontynuuj / wznów (`herdr-start-agent`) |
-| Rezerwy (nic nie robią) | **L1 + L3** (`ctrl+alt+n`), **R1 + L3** (`ctrl+alt+u`): akordy są w układzie, a klawisze wiązane w `herdr/config-pad.toml (w repo)` z `true`. Nowa akcja = edycja wiązania + `herdr server reload-config`, **bez** instalacji układu i restartu Steama. Akord tłumi zwykłą akcję przycisku (R1 + Y nie daje F9, L1/R1 + L3 nie dają Ctrl+End ani „narzędzi”). Świadomie nie zarezerwowano kombinacji z A, B i D-padem: w menu L1/R1 bywają jeszcze wciśnięte przy ↓/A/B i chord połykałby nawigację. L2 jest wolne (od 2026-11-27), ale świadomie niezarezerwowane na rezerwę |
+| Polecenia do uruchomienia | **R1 + L3** (`ctrl+alt+u`): kolejka poleceń od agenta, przegląd całej treści i zgoda (`herdr-queue`) |
+| Rezerwa (nic nie robi) | **L1 + L3** (`ctrl+alt+n`): akord jest w układzie, a klawisz wiązany w `herdr/config-pad.toml (w repo)` z `true`. Nowa akcja = edycja wiązania + `herdr server reload-config`, **bez** instalacji układu i restartu Steama. Akord tłumi zwykłą akcję przycisku (R1 + Y nie daje F9, L1/R1 + L3 nie dają Ctrl+End ani „narzędzi”). Świadomie nie zarezerwowano kombinacji z A, B i D-padem: w menu L1/R1 bywają jeszcze wciśnięte przy ↓/A/B i chord połykałby nawigację. L2 jest wolne (od 2026-11-27), ale świadomie niezarezerwowane na rezerwę |
 
 
 ### frapo: stuknięcia View i ≡ bez przecieku w akordzie dyktowania (0.2.13)

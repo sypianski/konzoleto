@@ -12,7 +12,7 @@ import unittest
 
 import test_konzoleto as tk
 
-NAMES = ("delegate", "decide", "orchestrate")
+NAMES = ("delegate", "decide", "orchestrate", "queue")
 SKILLS = os.path.join(tk.ROOT, "skills")
 ASK = {"KONZOLETO_INTERAKTYWNIE": "1"}
 
@@ -148,7 +148,7 @@ class Installer(Base):
                 f.write("newer")
         os.remove(os.path.join(repo, "skills", "delegate", "delegate.sh"))
         run("skills_offer")
-        self.assertEqual([self.read(n, "SKILL.md") for n in NAMES], ["newer", "changed", "newer"])
+        self.assertEqual([self.read(n, "SKILL.md") for n in NAMES], ["newer", "changed", "newer", "newer"])
         self.assertEqual(os.listdir(self.path("delegate")), ["SKILL.md"])
         self.assertEqual(run("skills_offer").stdout, "")
 
@@ -191,7 +191,7 @@ class Menu(Base):
             with open(path, encoding="utf-8") as f:
                 before = f.read().split("\n")
             after = self.lines(path)
-            self.assertEqual(len(after), len(before) + 1)                 # the wheel row took an empty field
+            self.assertEqual(len(after), len(before) + 2)                 # delegate and queue; the wheel row took an empty field
             self.assertIn("menu\tskille\t/delegate…\t/delegate…", after)
             self.assertNotRegex("\n".join(after), "/decide|/orchestrate")
             wheel = [l for l in after if l.startswith("koło\tkomendy\t")]
@@ -226,7 +226,7 @@ class Menu(Base):
         self.sh("skills_command")
         out = self.d.run([sys.executable, os.path.join(tk.HERDR, "bin", "herdr-menu-siatka"),
                           os.path.join(tk.HERDR, "menu.en.tsv"), "--tsv"], KONZOLETO_LANG="en").stdout
-        self.assertIn("SKILLS · 3", out)
+        self.assertIn("SKILLS · 4", out)
         self.assertIn("/orchestrate", out)
 
 

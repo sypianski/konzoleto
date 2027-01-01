@@ -34,6 +34,7 @@ The Deck layout, as in the cheat sheet that opens when ≡ is held (`herdr/sciag
 | right stick | prompts wheel |
 | left stick | commands  ·  Y + stick = work  ·  X + stick = session |
 | L3 held  ·  R1 + ↓ | tools menu |
+| R1 + L3 | commands to run |
 | R3 | backlog tasks |
 | L1 + R3 | Claude Code mode |
 
@@ -74,5 +75,4 @@ The Deck layout, as in the cheat sheet that opens when ≡ is held (`herdr/sciag
 |---|---|
 | ≡ held | this cheat sheet (in the footer) |
 | L1 + L3 | spare, does nothing |
-| R1 + L3 | spare, does nothing |
 | ··· | Steam quick access menu |

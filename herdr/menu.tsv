@@ -127,6 +127,7 @@ menu	nawigacja	Zadania z backlogu	herdr:tasks
 menu	deck	Link na Decku	herdr:open_link
 menu	deck	Otwórz na Decku (PDF, EPUB)	herdr:open_deck
 menu	deck	Kopiuj komendę	herdr:copy_cmd
+menu	deck	Polecenia do uruchomienia	herdr:queue
 menu	deck	Wklej	herdr:paste
 menu	deck	-
 menu	deck	Mniejsza czcionka	herdr:font_smaller

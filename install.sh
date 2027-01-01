@@ -19,7 +19,7 @@
 #                                                  on L4/R4, rado = mouse wheel from the left stick + tap of R2. `deck` installs
 #                                                  both unless --no-daemons is given; an installation from another source is never
 #                                                  replaced without --take-over
-#   bash install.sh skills [--uninstall]           optional skills for Claude Code from skills/ (delegate, decide, orchestrate), on the
+#   bash install.sh skills [--uninstall]           optional skills for Claude Code from skills/ (delegate, decide, orchestrate, queue), on the
 #                                                  machine where the agents run; `host` asks about them once (wspolne/skills.sh)
 #   bash install.sh customize                      the prompt with which your own agent fits the menu to you (wspolne/customize.sh)
 #   bash install.sh art [--take-over] [--uninstall] Steam library artwork of the "konzoleto" shortcut (covers, hero, logo, icon
@@ -78,7 +78,7 @@ INS_T_POMOC='konzoleto — instalator. Jedno wejście dla obu stron układu:
   bash install.sh butiko [--uninstall]           Butiko (sklep z aplikacjami i aktualizacjami), z sumą SHA256; instaluje je też `deck`
                                                  (`deck --no-butiko` je pomija, a konzoleto aktualizuje wtedy ponowna komenda instalacji;
                                                  istniejące zostaje bez zmian)
-  bash install.sh skills [--uninstall]           skille dla Claude Code (delegate, decide, orchestrate; po angielsku) tam, gdzie działają
+  bash install.sh skills [--uninstall]           skille dla Claude Code (delegate, decide, orchestrate, queue; po angielsku) tam, gdzie działają
                                                  agenci; `host` pyta o nie raz. Własne skille o tych nazwach zostają bez zmian
   bash install.sh customize                      prompt dla Twojego agenta: dopasowuje menu do agentów, skilli i języka, których
                                                  używasz (pokazuje go i pyta, czy uruchomić agenta)
@@ -129,7 +129,7 @@ INS_E_POMOC='konzoleto — installer. One entry point for both sides of the setu
   bash install.sh butiko [--uninstall]           Butiko (app store with updates), SHA256 checked; `deck` installs it too
                                                  (`deck --no-butiko` skips it, and then running the install command again updates
                                                  konzoleto; an existing one is left as it is)
-  bash install.sh skills [--uninstall]           skills for Claude Code (delegate, decide, orchestrate) on the machine where the agents
+  bash install.sh skills [--uninstall]           skills for Claude Code (delegate, decide, orchestrate, queue) on the machine where the agents
                                                  run; `host` asks about them once. Your own skills with these names stay as they are
   bash install.sh customize                      a prompt for your agent: it fits the menu to the agents, skills and language you
                                                  use (shows it and asks whether to start an agent)
@@ -202,6 +202,7 @@ case $cel in
       fi
       . "$HERE/wspolne/companions.sh"; companion_offer diktilo; companion_butiko "$butiko" "${shortcuts:-no}"
       bash "$HERE/butiko/wpisy.sh" --znaczniki
+      rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/steamdeck/first-run/unfinished"   # nothing left for wspolne/first_run.sh
       . "$HERE/wspolne/summary.sh"; summary_deck "$HERE" "$daemons" "$butiko"   # one closing screen: done, not done, next command (read-only)
     fi
     ;;

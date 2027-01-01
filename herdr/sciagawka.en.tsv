@@ -26,6 +26,7 @@ menu i koła	B trzymane	herdr menu	B held
 menu i koła	prawa gałka	prompts wheel	right stick
 menu i koła	lewa gałka	commands  ·  Y + stick = work  ·  X + stick = session	left stick
 menu i koła	L3 trzymane  ·  R1 + ↓	tools menu	L3 held  ·  R1 + ↓
+menu i koła	R1 + L3	commands to run
 menu i koła	R3	backlog tasks
 menu i koła	L1 + R3	Claude Code mode
 okna i projekty	A + →  ·  R5	new window
@@ -51,7 +52,6 @@ widok	L1 · R1	menu group
 widok	prawy trackpad	mouse	right trackpad
 -	≡ trzymane	this cheat sheet (in the footer)	≡ held
 -	L1 + L3	spare, does nothing
--	R1 + L3	spare, does nothing
 -	···	Steam quick access menu
 @sekcja	pisanie	typing
 @sekcja	menu i koła	menus & wheels

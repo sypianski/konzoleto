@@ -64,8 +64,19 @@ configs = steam / "steamapps/common/Steam Controller Configs"
 STEAM_RUNS = "Steam działa — przy wyjściu nadpisze te pliki z pamięci"
 
 
+JUST_STARTED = 5   # s; Steam reads the layouts and shortcuts only after its own update check and the login
+
+
 def steam_runs():
-    return subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0
+    """Whether a running Steam would lose what we write. After apply-on-deck.sh closed Steam (KONZOLETO_STEAM_CLOSED) one that
+    Game Mode has only just started does not count: it has not read these files yet."""
+    r = subprocess.run(["pgrep", "-x", "steam"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return False
+    if os.environ.get("KONZOLETO_STEAM_CLOSED") != "1":
+        return True
+    ages = subprocess.run(["ps", "-o", "etimes=", "-p", ",".join(r.stdout.split())], capture_output=True, text=True).stdout.split()
+    return not ages or any(int(a) >= JUST_STARTED for a in ages)
 
 
 def zgoda(klucz):

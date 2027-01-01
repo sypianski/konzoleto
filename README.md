@@ -60,6 +60,22 @@ Agenta uruchomisz bez klawiatury: **R1 + Y** albo „Uruchom agenta” w menu po
 Codex, Antigravity, Gemini CLI, Kimi Code, OpenCode) i dla każdego nową rozmowę oraz, gdy program to umie, kontynuację ostatniej
 i wybór z listy. Agent startuje w bieżącym panelu, gdy stoi w nim pusta powłoka, a w innym wypadku w nowym oknie projektu.
 
+**Kolejka poleceń.** Polecenie, które wymaga Ciebie (hasło do `sudo`, logowanie), agent odkłada przez
+`herdr-queue add "opis" plik.sh` (albo `-` i treść na wejściu). Ty otwierasz kolejkę przez **R1 + L3** albo „Polecenia do uruchomienia” w menu
+pod B, czytasz całą treść i zatwierdzasz ją przyciskiem A, dostępnym dopiero po dojściu do końca. Polecenie rusza w nowym oknie z prawdziwym
+terminalem, w katalogu, z którego je dodano; X usuwa je z kolejki. Kilka zaznaczonych idzie po kolei i staje na pierwszym błędzie, a nieudane
+zostaje w kolejce. Uruchamia się dokładnie zatwierdzona treść; tekst ze znakami niewidocznymi albo zmieniającymi kierunek pisma jest odrzucany
+przy dodawaniu. Kolejka nie jest piaskownicą: zatwierdzone polecenie ma Twoje uprawnienia, a agent, któremu pozwalasz uruchamiać polecenia,
+może to zrobić i bez niej. Dane: `~/.local/share/konzoleto/queue/`.
+
+Claude Code zna kolejkę dzięki skillowi `queue` (niżej, „Skille”). Innemu agentowi wpisz do `AGENTS.md`:
+
+```markdown
+When a command needs me in person (sudo, a password, a login), do not ask me to paste it. Queue it:
+`~/.local/bin/herdr-queue add "<what it does and what it costs, one sentence>" - <<'EOF'` … `EOF`.
+It runs only after I approve it, so do not say it is done. No secrets in the text.
+```
+
 ## Układ repo
 
 | Katalog | Gdzie działa | Co zawiera |
@@ -70,7 +86,7 @@ i wybór z listy. Agent startuje w bieżącym panelu, gdy stoi w nim pusta powł
 | `wspolne/` | Deck / host | `tryb.sh` (`install.sh tryb`, `herdr-lokalnie`, `polacz`: skąd herdr; `blok_ssh.py` = blok w `~/.ssh/config`), `kopia.sh` (instalacja z kopią zapasową i deinstalacją), `zaleznosci.sh` (sprawdzenie zależności), `doctor.sh` (`install.sh doctor`: diagnostyka i raport do zgłoszenia), `vdf.py` i `steaminput.py` (klocki układów Steam Input) |
 | `daemons/` | Deck | demony pada czytające kontroler z hidraw: `salto` (L4/R4 = przełączanie aplikacji) i `rado` (R2 + lewa gałka = kółko myszy, stuknięcie R2 = skok do agenta); program, usługa użytkownika, instalator i testy każdego. Opis i ustawienia: [`daemons/README.md`](daemons/README.md) |
 | `butiko/` | Deck | wpisy `apps.d/` (konzoleto, Menuo, Salto, Rado) i przepis dla sklepu Butiko (`nakladka.sh`, `wpisy.sh`) |
-| `skills/` | maszyna z agentami | opcjonalne skille dla Claude Code: `delegate`, `decide`, `orchestrate` (niżej, „Skille”) |
+| `skills/` | maszyna z agentami | opcjonalne skille dla Claude Code: `delegate`, `decide`, `orchestrate`, `queue` (niżej, „Skille”) |
 | `art/` | — | okładki i ikona konzoleto: pozycja „konzoleto” w Butiko i grafiki skrótu „konzoleto” w bibliotece Steama |
 | `.github/ISSUE_TEMPLATE/` | GitHub | dwujęzyczne formularze zgłoszeń (błąd z raportem `doctor`, propozycja) |
 | `tests/` | — | testy regresji (patrz niżej) |
@@ -114,6 +130,10 @@ W Butiko pozycje **konzoleto** (ustawienia Konsole + układ pada; do 0.3.3 pozyc
 (demony pada z `daemons/`, każdy osobno). „Zainstaluj” klonuje repo do
 `~/src/konzoleto` i uruchamia przepis `butiko/nakladka.sh`; gdy jest nowa wersja, Butiko pokazuje „Aktualizuj” i robi
 resztę sam. Nic nie kopiujesz ręcznie i nic nie odpalasz z innej maszyny.
+
+Butiko nie ma terminala, więc po pierwszej instalacji pytania (układ pada, skrót w Steamie, czcionka, herdr, dyktowanie) otwierają się w oknie
+Konsole (`wspolne/first_run.sh`): w trybie pulpitu same, raz, zaraz po instalacji, a poza tym po naciśnięciu „Uruchom” przy konzoleto,
+dopóki na nie nie odpowiesz. „n” na początku znaczy „nie teraz i nie pytaj więcej”; zgody na zmiany w Steamie są domyślnie na „nie”.
 
 - **Skąd Butiko zna wpisy.** Manifest Butiko (`apps.toml` w repo `butiko`, od wydania po 0.7.0) wskazuje konzoleto. Starsze wydania
   wskazują repo `steamdeck`, gdzie `konsole-deck/install.sh` i `menuo-deck/install.sh` są przekierowaniem: klonują konzoleto
@@ -346,13 +366,15 @@ co wyśle każdy przycisk). W liście to zestawy z dopiskiem `+X` i `+Y`, np. `p
 - Po dodaniu, zmianie nazwy albo usunięciu skryptu lub wiązania uruchom `bash install.sh host` ponownie.
   `bash install.sh host --uninstall` zdejmuje linki i oba bloki; plików nakładki nie kasuje.
 
-**Skille.** `install.sh host` pyta raz (domyślnie „nie”), czy dołożyć do `~/.claude/skills` trzy skille dla Claude Code,
+**Skille.** `install.sh host` pyta raz (domyślnie „nie”), czy dołożyć do `~/.claude/skills` cztery skille dla Claude Code,
 napisane po angielsku; później instaluje je `bash install.sh skills`:
 
 - `delegate` przekazuje zadanie nowej sesji: agent pisze zlecenie, a skrypt otwiera kartę herdr i uruchamia w niej sesję,
 - `decide` przeprowadza przez otwarte decyzje, po jednej naraz, z krótkim opisem i rekomendacją,
 - `orchestrate` prowadzi listę zadań [Backlog.md](https://github.com/MrLesk/Backlog.md): rozdziela je podagentom i sprawdza wyniki
-  (potrzebuje programu `backlog`).
+  (potrzebuje programu `backlog`),
+- `queue` odkłada do kolejki polecenie, które wymaga Ciebie (wyżej, „Kolejka poleceń”). Kto zainstalował skille przed wersją z kolejką,
+  dostanie go po ponownym `bash install.sh skills`.
 
 Skill zainstalowany stąd dostaje pozycję w domyślnym menu pod B i pole w kole (`herdr/skills-menu.tsv`); do własnej listy
 `~/.config/konzoleto/menu.tsv` dopisujesz go sam. Masz już własny skill o takiej nazwie? Zostaje bez zmian, a instalator pyta, co ma uruchamiać

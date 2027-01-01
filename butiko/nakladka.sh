@@ -37,8 +37,10 @@ NAK_E_KROK3='== 3/%s Pad button layout =='
 NAK_E_PRZENOSZE='Moving %s to konzoleto too'
 NAK_E_KONIEC='konzoleto and Menuo now update from the konzoleto repo.'
 NAK_E_KONIEC_DEMON='%s now updates from the konzoleto repo.'
-NAK_T_FIRST='Pierwsza instalacja jeszcze nie jest skończona: układ przycisków pada, skrót w Steamie albo czcionka czekają na Twoje odpowiedzi. W trybie pulpitu otwórz Konsole i uruchom: bash %s/install.sh deck'
-NAK_E_FIRST='The first installation is not finished yet: the gamepad layout, the Steam shortcut or the font wait for your answers. In Desktop Mode open Konsole and run: bash %s/install.sh deck'
+NAK_T_FIRST='Została jedna rzecz: układ pada, skrót w Steamie i czcionka czekają na Twoje odpowiedzi. Naciśnij „Uruchom” przy konzoleto, a pytania otworzą się same.'
+NAK_T_OPENED='Została jedna rzecz: odpowiedz na pytania w oknie Konsole, które właśnie się otwiera (układ pada, skrót w Steamie, czcionka).'
+NAK_E_FIRST='One thing is left: the gamepad layout, the Steam shortcut and the font wait for your answers. Press "Open" at konzoleto and the questions open by themselves.'
+NAK_E_OPENED='One thing is left: answer the questions in the Konsole window that is opening now (the gamepad layout, the Steam shortcut, the font).'
 jezyk_wybierz NAK
 
 # component directory and dependency profile of the entry; a pad daemon needs only its own programs
@@ -105,13 +107,12 @@ elif [ -n "${KONZOLETO_Z_STEAMDECK:-}" ]; then
   echo "$NAK_T_KONIEC"
 fi
 
-# Butiko has no terminal, so the installer could not ask for the consents. Until the user has answered (yes or no), the
-# last lines of the log say what to do; nothing is assumed here.
+# Butiko has no terminal, so the installer could not ask for the consents. In Desktop Mode the questions open now in a window
+# of their own (once); otherwise "Open" in Butiko opens them (wspolne/first_run.sh). Nothing is assumed here.
 if [ "$ID" = konsole-deck ]; then
-  . "$HERE/wspolne/zgoda.sh"
-  for key in $ZGODA_KLUCZE; do
-    [ "$(zgoda_stan "$key")" = brak ] || continue
-    printf "\n$NAK_T_FIRST\n" "$HERE"
-    break
-  done
+  first=0; bash "$HERE/wspolne/first_run.sh" auto || first=$?
+  case $first in
+    0) printf '\n%s\n' "$NAK_T_OPENED" ;;
+    1) printf '\n%s\n' "$NAK_T_FIRST" ;;
+  esac
 fi

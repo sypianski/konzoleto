@@ -266,7 +266,7 @@ def defs(daemon_wheel=False):
             # L3: stuknięcie = „Na sam dół” (Ctrl+End, zjazd na koniec rozmowy), przytrzymanie (>0,3 s) = menu kontekstowe „narzędzia”
             # (Ctrl+Shift+F9 → herdr-menu narzędzia: napisy, tylko dostępne: link i książka na Decku, kopiuj komendę, wklej).
             # Nie F10: Qt wchodzi wtedy do paska menu Konsole.
-            # L1 + L3 (ctrl+alt+n) i R1 + L3 (ctrl+alt+u): rezerwy, w herdr „true”; chord tłumi stuknięcie i przytrzymanie L3.
+            # L1 + L3 (ctrl+alt+n): rezerwa, w herdr „true”; R1 + L3 (ctrl+alt+u): herdr-queue (etykieta jak przy R1+Y); chord tłumi stuknięcie i przytrzymanie L3.
             # L3 + R3 naraz = fidbek głosowy (czyta go demon z hidraw, poza Steam Input): akord wycisza stuknięcie i przytrzymanie L3.
             "click": with_chord(with_bumper_chords(
                 tap_hold(key(CTRL, "END", label="Na sam dół"), key(CTRL, "LEFT_SHIFT", "F9", label="Narzędzia")),

@@ -38,6 +38,8 @@ Commit the changes from this session, do not push.	📦	commit changes
 /konzoleto-decide	🧭	/konzoleto-decide
 /orchestrate	🎼	/orchestrate
 /konzoleto-orchestrate	🎼	/konzoleto-orchestrate
+/queue	⏳	/queue
+/konzoleto-queue	⏳	/konzoleto-queue
 /exit	🚪	/exit
 new_project	🆕	Nowy projekt
 add_project	🧷	Dodaj katalog
@@ -64,6 +66,7 @@ tasks	✅	Zadania z backlogu
 open_link	🔗	Link na Decku
 open_deck	📚	Otwórz na Decku (PDF, EPUB)
 copy_cmd	📋	Kopiuj komendę
+queue	⏳	Polecenia do uruchomienia
 paste	📥	Wklej
 font_smaller	🔍	Mniejsza czcionka
 font_bigger	🔎	Większa czcionka

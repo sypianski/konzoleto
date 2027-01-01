@@ -36,6 +36,7 @@ menu i koła	B trzymane	menu herdr	button_diamond.button_b.Long_Press=Ctrl+Alt+D
 menu i koła	prawa gałka	koło promptów	right_joystick.dpad_*.* koło:prompty	koło/prompty*
 menu i koła	lewa gałka	koło komend  ·  Y + gałka = praca  ·  X + gałka = sesja	joystick.dpad_*.* koło:komendy koło:praca koło:sesja	koło/komendy* koło/praca* koło/sesja*
 menu i koła	L3 trzymane  ·  R1 + ↓	menu narzędzia	joystick.click.Long_Press=Ctrl+Shift+F9 dpad.dpad_south.Chord.2=Ctrl+Alt+A	narzędzia/*
+menu i koła	R1 + L3	polecenia do uruchomienia	joystick.click.Chord.2=Ctrl+Alt+U	zdarzenie/command-queue
 menu i koła	R3	zadania z backlogu	right_joystick.click.Full_Press=F10	zdarzenie/zadania
 menu i koła	L1 + R3	tryb Claude Code	right_joystick~modeshift.click.Full_Press=Shift+TAB	-
 okna i projekty	A + →  ·  R5	nowe okno	dpad.dpad_east.Chord.10=F7 switch.button_back_right.Full_Press=F7	zdarzenie/nowe-okno
@@ -61,5 +62,4 @@ widok	L1 · R1	grupa w menu	switch.left_bumper.Start_Press=Ctrl+Alt+F switch.rig
 widok	prawy trackpad	mysz	right_trackpad.click.Full_Press=mouse_button:LEFT	-
 -	≡ trzymane	ta ściągawka (w stopce)	switch.button_escape.Long_Press=F1	-
 -	L1 + L3	rezerwa, nic nie robi	joystick.click.Chord.1=Ctrl+Alt+N	-
--	R1 + L3	rezerwa, nic nie robi	joystick.click.Chord.2=Ctrl+Alt+U	-
 -	···	menu szybkiego dostępu Steama	switch.button_capture.Full_Press=system_key_1	-

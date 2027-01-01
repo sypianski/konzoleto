@@ -1,4 +1,4 @@
-# skills.sh — the optional skills for Claude Code from skills/ (delegate, decide, orchestrate). To `source`:
+# skills.sh — the optional skills for Claude Code from skills/ (delegate, decide, orchestrate, queue). To `source`:
 #
 #   . "$REPO/wspolne/skills.sh"
 #   skills_offer                 a step of herdr/install.sh: asks once (default no), later refreshes what it installed; status 0
@@ -20,6 +20,7 @@ SKL_T_ABOUT='Skille dla Claude Code (po angielsku), do uruchamiania z menu i ko�
   • delegate: przekazuje zadanie nowej sesji w osobnej karcie, bez pisania
   • decide: przeprowadza przez decyzje, po jednej naraz
   • orchestrate: prowadzi listę zadań Backlog.md (potrzebuje programu backlog)
+  • queue: odkłada polecenie wymagające Ciebie (np. hasła) do kolejki, którą zatwierdzasz przyciskiem
 Trafiają do %s i dostają pozycje w domyślnym menu.
 Masz już własny skill o takiej nazwie? Zostaje bez zmian, a Ty wybierasz, który ma uruchamiać menu.'
 SKL_T_Q='Zainstalować te skille? [y/N] '
@@ -42,6 +43,7 @@ SKL_E_ABOUT='Skills for Claude Code (in English), started from the menu and the 
   • delegate: hands a task to a new session in its own tab, without typing
   • decide: walks you through decisions, one at a time
   • orchestrate: works through a Backlog.md task list (needs the backlog program)
+  • queue: leaves a command that needs you (e.g. a password) in a queue that you approve with a button
 They go to %s and get items in the default menu.
 Do you already have a skill of your own with such a name? It stays as it is, and you choose which one the menu starts.'
 SKL_E_Q='Install these skills? [y/N] '
@@ -62,8 +64,8 @@ SKL_E_NONE='No skills installed by konzoleto.'
 SKL_E_UNKNOWN='konzoleto: unknown option: %s (allowed: --uninstall)'
 jezyk_wybierz SKL
 
-SKILL_NAMES="delegate decide orchestrate"
-SKILL_ALIASES="konzoleto-delegate konzoleto-decide konzoleto-orchestrate"
+SKILL_NAMES="delegate decide orchestrate queue"
+SKILL_ALIASES="konzoleto-delegate konzoleto-decide konzoleto-orchestrate konzoleto-queue"
 _SKL_CLAUDE=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 _SKL_STATE=${XDG_STATE_HOME:-$HOME/.local/state}/steamdeck/skills
 _SKL_LIST=$_SKL_STATE/installed.sha256

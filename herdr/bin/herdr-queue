@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""Queue of commands that an agent leaves for the person: things that need their password, a login or simply their presence.
+
+  herdr-queue                       popup (R1 + L3 on the pad, ctrl+alt+u): choose, read the whole text, run or remove
+  herdr-queue add "title" [FILE|-]  an agent or a script adds a command (bash); the text comes from FILE or stdin
+  herdr-queue list | show ID | rm ID
+  herdr-queue run TICKET            used by the popup only: runs in a new window what was approved there
+
+Nothing runs from `add`. The popup shows the text to its end, and only then Enter approves it. The approval is a one-time
+ticket with that very text: the new window runs the text from the ticket, and refuses when the queue holds something else
+by then (checksum). Several commands run one after another and stop at the first error; a failed one stays in the queue.
+
+A text whose picture on the screen could differ from what runs is refused by `add`: control and invisible characters,
+characters that reorder the text, spaces that are not a space.
+
+Data: ${XDG_DATA_HOME:-~/.local/share}/konzoleto/queue/{pending,tickets,done}/, one JSON file each, readable only by the user.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+import select
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import unicodedata
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+import herdr_window  # noqa: E402
+import konzoleto_sciezki  # noqa: E402
+
+PICKER = os.environ.get("HERDR_WYBIERAK") or os.path.join(HERE, "herdr-wybierak")
+DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "konzoleto", "queue")
+PENDING, TICKETS, DONE = (os.path.join(DIR, name) for name in ("pending", "tickets", "done"))
+MAX_BYTES = 64 * 1024           # the text goes to bash as one argument; a longer job belongs in a script file
+MAX_TITLE = 200
+MAX_PENDING = 50
+KEEP_DONE = 50
+TICKET_LIFE = 120               # seconds between the approval and the start
+ENTER_GUARD = 0.7               # an Enter still held or doubled from the picker must not approve anything
+ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
+ROOT = re.compile(r"\b(sudo|pkexec|doas)\b")
+
+TXT = konzoleto_sciezki.Teksty({
+    "title": ("polecenia do uruchomienia", "commands to run"),
+    "verb": ("pokaż", "show"),
+    "empty": ("Żadne polecenie nie czeka.", "No command is waiting."),
+    "empty_how": ("Agent dodaje tu polecenia, które wymagają Ciebie (hasło, logowanie). Powiedz mu: „dodaj to do kolejki przez "
+                  "herdr-queue add”. Claude Code zna kolejkę po zainstalowaniu skilli: bash %s/install.sh skills",
+                  "An agent adds here the commands that need you (a password, a login). Tell it: \"put this in the queue with "
+                  "herdr-queue add\". Claude Code knows the queue once the skills are installed: bash %s/install.sh skills"),
+    "close": ("Enter zamyka ", "Enter closes "),
+    "damaged": ("Pominięto uszkodzone wpisy: %d (katalog %s)", "Damaged entries left out: %d (directory %s)"),
+    "now": ("teraz", "now"),
+    "lines": ("%d linii", "%d lines"),
+    "review": ("sprawdź i uruchom", "check and run"),
+    "directory": ("katalog: %s", "directory: %s"),
+    "h_more": ("↑↓ · A dalej · X usuń · Esc", "↑↓ · A next · X remove · Esc"),
+    "h_run": ("↑↓ · A URUCHOM · X usuń · Esc", "↑↓ · A RUN · X remove · Esc"),
+    "h_remove": ("X jeszcze raz = usuń z kolejki · inny klawisz = zostaw", "X again = remove from the queue · any other key = keep"),
+    "removed": ("Usunięto z kolejki: %d", "Removed from the queue: %d"),
+    "no_window": ("Nie udało się otworzyć nowego okna. Nic nie uruchomiono.", "Could not open a new window. Nothing was run."),
+    "waiting": ("Polecenie czeka na Ciebie", "A command is waiting for you"),
+    "no_ticket": ("Brak zgody na to uruchomienie albo wygasła. Otwórz kolejkę i zatwierdź polecenie jeszcze raz.",
+                  "This run has no approval, or it has expired. Open the queue and approve the command again."),
+    "changed": ("✗ nie uruchomiono: %s. Polecenie w kolejce zmieniło się albo zniknęło po zatwierdzeniu.",
+                "✗ not run: %s. The command in the queue changed or disappeared after the approval."),
+    "no_directory": ("✗ nie uruchomiono: nie ma katalogu %s", "✗ not run: there is no directory %s"),
+    "ok": ("✓ gotowe w %s s", "✓ done in %s s"),
+    "failed": ("✗ kod %d po %s s. Polecenie zostaje w kolejce.", "✗ code %d after %s s. The command stays in the queue."),
+    "rest": ("Nieuruchomione, zostają w kolejce: %d", "Not run, they stay in the queue: %d"),
+})
+
+
+class Refused(Exception):
+    """A reason, in English, for the agent or script that called `add`."""
+
+
+# --- entries ----------------------------------------------------------------------------------------------------------------
+
+# Characters of other categories that terminals draw as nothing or as a blank: Unicode Default_Ignorable_Code_Point and Braille blank.
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
+
+
+def bad_character(text, allowed=""):
+    """The first character that is invisible, drives the terminal, reorders the text or only looks like a space; "" = none."""
+    for c in text:
+        if c not in allowed and c != " " and (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs") or BLANK.match(c)):
+            return c
+    return ""
+
+
+def checksum(entry):
+    return hashlib.sha256(json.dumps([entry["title"], entry["cwd"], entry["text"]]).encode()).hexdigest()
+
+
+def new_entry(title, text, cwd):
+    title = title.replace("\ufe0f", "")                            # only asks for the colour form of an emoji; a title is never run
+    if bad_character(title, "\t\n"):
+        raise Refused("the title has an invisible or control character (U+%04X)" % ord(bad_character(title, "\t\n")))
+    title = " ".join(title.split())
+    text = text.strip("\n")
+    if not title:
+        raise Refused("the title is empty; say in one sentence what the command does")
+    if len(title) > MAX_TITLE:
+        raise Refused("the title is longer than %d characters" % MAX_TITLE)
+    if not text.strip():
+        raise Refused("the command is empty")
+    if len(text.encode()) > MAX_BYTES:
+        raise Refused("the command is larger than %d KB; save it as a script file and queue the line that runs it" % (MAX_BYTES // 1024))
+    for name, value, allowed in (("command", text, "\t\n"), ("directory", cwd, "")):
+        c = bad_character(value, allowed)
+        if c:
+            raise Refused("the %s has a character that the user could not see as it is (U+%04X)%s" % (
+                name, ord(c), ", line %d" % (value[:value.index(c)].count("\n") + 1) if name == "command" else ""))
+    return {"title": title, "text": text, "cwd": cwd, "created": time.time()}
+
+
+def write_json(directory, name, data):
+    """Atomic, mode 0600 in a directory only for the user."""
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".")          # mkstemp: 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, os.path.join(directory, name))
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def load(entry_id):
+    """The entry, checked again (the file may have been changed since `add`), or None."""
+    if not ID.fullmatch(entry_id):
+        return None
+    try:
+        with open(os.path.join(PENDING, entry_id + ".json"), encoding="utf-8") as f:
+            raw = json.load(f)
+        entry = new_entry(raw["title"], raw["text"], raw["cwd"])
+        if entry["title"] != raw["title"] or entry["text"] != raw["text"]:
+            return None
+        entry.update(created=float(raw["created"]), id=entry_id)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, Refused):
+        return None
+    return entry
+
+
+def ids():
+    try:
+        return sorted(n[:-5] for n in os.listdir(PENDING) if n.endswith(".json") and not n.startswith("."))
+    except OSError:
+        return []
+
+
+def finish(entry, result):
+    """Takes the entry out of the queue and keeps it, with the result, among the last KEEP_DONE."""
+    write_json(DONE, entry["id"] + ".json", {**entry, "result": result, "finished": time.time()})
+    try:
+        os.unlink(os.path.join(PENDING, entry["id"] + ".json"))
+    except FileNotFoundError:
+        pass
+    for old in sorted(n for n in os.listdir(DONE) if n.endswith(".json"))[:-KEEP_DONE]:
+        os.unlink(os.path.join(DONE, old))
+
+
+# --- commands for agents and scripts ----------------------------------------------------------------------------------------
+
+def add(args):
+    if not 1 <= len(args) <= 2:
+        raise Refused('usage: herdr-queue add "what it does, in one sentence" [FILE|-]')
+    try:
+        if len(args) == 2 and args[1] != "-":
+            with open(args[1], "rb") as f:
+                data = f.read(MAX_BYTES + 2)
+        else:
+            if sys.stdin.isatty():
+                raise Refused("no command: give a file or pipe the text in")
+            data = sys.stdin.buffer.read(MAX_BYTES + 2)
+        text = data.decode("utf-8")
+    except OSError as e:
+        raise Refused("cannot read the command: %s" % e.strerror)
+    except UnicodeDecodeError:
+        raise Refused("the command is not valid UTF-8" if len(data) <= MAX_BYTES else "the command is larger than %d KB" % (MAX_BYTES // 1024))
+    entry = new_entry(args[0], text, os.getcwd())
+    waiting = [e for e in map(load, ids()) if e]
+    same = next((e for e in waiting if checksum(e) == checksum(entry)), None)
+    if same:
+        entry_id = same["id"]
+    else:
+        if len(waiting) >= MAX_PENDING:
+            raise Refused("%d commands are already waiting" % len(waiting))
+        entry_id = "%s-%s" % (time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(3))
+        write_json(PENDING, entry_id + ".json", entry)
+        herdr_window.herdr("notification", "show", TXT["waiting"], "--body", entry["title"], "--position", "top-right", "--sound", "request")
+    print("Queued as %s%s. It has NOT run: the user reads it and approves it (R1 + L3 on the pad, or \"Commands to run\" in the menu)."
+          % (entry_id, " (it was already waiting)" if same else ""))
+    return 0
+
+
+def list_entries():
+    for entry in filter(None, map(load, ids())):
+        print("%s\t%s\t%s" % (entry["id"], age(entry), entry["title"]))
+    return 0
+
+
+def show(entry_id):
+    entry = load(entry_id)
+    if not entry:
+        raise Refused("no such entry: %s" % konzoleto_sciezki.clean(entry_id))
+    print("# %s\n# %s\n%s" % (entry["title"], entry["cwd"], entry["text"]))
+    return 0
+
+
+def remove(entry_id):
+    entry = load(entry_id)
+    if entry:
+        finish(entry, "removed")
+    elif ID.fullmatch(entry_id) and entry_id in ids():             # damaged: nothing worth keeping
+        os.unlink(os.path.join(PENDING, entry_id + ".json"))
+    else:
+        raise Refused("no such entry: %s" % konzoleto_sciezki.clean(entry_id))
+    return 0
+
+
+# --- popup ------------------------------------------------------------------------------------------------------------------
+
+def age(entry):
+    minutes = max(0, int((time.time() - entry["created"]) // 60))
+    return TXT["now"] if not minutes else "%d min" % minutes if minutes < 60 else "%d h" % (minutes // 60) if minutes < 2880 \
+        else "%d d" % (minutes // 1440)
+
+
+def label(entry):
+    n = entry["text"].count("\n") + 1
+    root = ROOT.search(entry["text"])
+    return " · ".join([entry["title"], age(entry)] + ([root[1]] if root else []) + ([TXT["lines"] % n] if n > 1 else []))
+
+
+def pick(entries):
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".tsv") as f:
+        for i, entry in enumerate(entries):
+            f.write("queue\t%s\t%d\t%s\n" % (label(entry), i, entry["text"].replace("\t", " ").replace("\n", " ⏎ ")))
+        f.flush()
+        out = subprocess.run([PICKER, f.name, TXT["title"], TXT["verb"]], stdout=subprocess.PIPE, text=True).stdout
+    return [entries[int(n)] for n in out.split() if n.isdigit() and int(n) < len(entries)]
+
+
+def wrapped(text, width):
+    """The text in pieces at most `width` columns wide; nothing is dropped. A tab is drawn as spaces and a combining mark as its
+    code, because it would hide in the letter before it. Every other character counts as two columns unless it is ASCII: terminals
+    disagree about the width of some, and a piece must never reach past the edge."""
+    pieces, piece, used = [], "", 0
+    for c in text.replace("\t", "    "):
+        shown = "\\u{%x}" % ord(c) if unicodedata.category(c).startswith("M") else c
+        w = len(shown) if shown.isascii() else 2
+        if used + w > width:
+            pieces.append(piece)
+            piece, used = "", 0
+        piece += shown
+        used += w
+    return pieces + [piece]
+
+
+def review_lines(entries, width):
+    """[(style, text)] of the whole review. Line numbers on the left tell a new line from a wrapped one."""
+    out = []
+    for n, entry in enumerate(entries):
+        if n:
+            out.append(("", ""))
+        number = "%d/%d  " % (n + 1, len(entries)) if len(entries) > 1 else ""
+        out += [("1", piece) for piece in wrapped(number + entry["title"], width)]
+        out += [("2", piece) for piece in wrapped(TXT["directory"] % entry["cwd"], width)]
+        lines = entry["text"].split("\n")
+        margin = len(str(len(lines)))
+        for i, line in enumerate(lines, 1):
+            for k, piece in enumerate(wrapped(line, max(10, width - margin - 3))):
+                out.append(("", "%s │ %s" % (str(i if not k else "").rjust(margin), piece)))
+    return out
+
+
+def review(entries):
+    """Shows everything that would run. True = approved, False = remove these entries, None = closed."""
+    tabmenu = load_tabmenu()
+    fd = os.open("/dev/tty", os.O_RDWR)
+    old = termios.tcgetattr(fd)
+
+    def out(s):
+        os.write(fd, s.encode("utf-8"))
+
+    def restore(*_):
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        out("\x1b[?7h\x1b[?25h\x1b[?1049l")
+
+    def bail(*_):
+        restore()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, bail)
+    signal.signal(signal.SIGHUP, bail)
+    raw = termios.tcgetattr(fd)
+    raw[0] &= ~(termios.ICRNL | termios.IXON | termios.INLCR)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 1, 0
+    termios.tcsetattr(fd, termios.TCSAFLUSH, raw)
+    out("\x1b[?1049h\x1b[?25l\x1b[?7l")                              # no automatic wrapping: one row can never write over another
+    top, seen, size, lines, removing = 0, 0, None, [], False
+    ready = 0
+    try:
+        while True:
+            now = os.get_terminal_size(fd)
+            if now != size:                                       # wrapped anew: what was seen no longer has the same lines
+                size, top, seen = now, 0, 0
+                lines = review_lines(entries, max(20, size.columns - 2))
+            room = max(1, size.lines - 4)
+            top = max(0, min(top, len(lines) - room))
+            fresh = top <= seen < min(len(lines), top + room)
+            if fresh:
+                seen = min(len(lines), top + room)
+            whole = seen >= len(lines)
+            hint = TXT["h_remove"] if removing else TXT["h_run"] if whole else TXT["h_more"]
+            status = "%d/%d %s%s" % (min(len(lines), top + room), len(lines), "▲" if top else "", "▼" if top + room < len(lines) else "")
+            rule = "\x1b[2m" + "─" * size.columns + "\x1b[0m"
+            buf = ["\x1b[H\x1b[2J \x1b[1m%s\x1b[0m\r\n%s" % (tabmenu.clip(TXT["review"], size.columns - 2), rule)]
+            for i, (style, text) in enumerate(lines[top:top + room]):
+                buf.append("\x1b[%d;2H\x1b[%sm%s\x1b[0m" % (3 + i, style, text))
+            buf.append("\x1b[%d;1H%s\x1b[%d;1H%s" % (size.lines - 1, rule, size.lines, tabmenu.fit_hint(hint + "  " + status, status, size.columns - 1)))
+            out("".join(buf))
+            if fresh:                                             # new lines on the screen: keys pressed before them do not count
+                termios.tcflush(fd, termios.TCIFLUSH)
+                ready = time.monotonic() + ENTER_GUARD
+            while not select.select([fd], [], [], 0.25)[0]:
+                if os.get_terminal_size(fd) != size:
+                    break
+            else:
+                for e in tabmenu.read_keys(fd, True):
+                    if e in ("bs", "ch:x"):
+                        if removing:
+                            return False
+                        removing = True
+                        continue
+                    if removing:
+                        removing = False
+                        continue
+                    if e in ("abort", "esc", "ch:q"):
+                        return None
+                    if e == "enter":
+                        early = time.monotonic() < ready
+                        if early:                                 # a held key keeps moving the moment away until it is let go
+                            ready = time.monotonic() + ENTER_GUARD
+                        elif whole:
+                            return True
+                        else:
+                            top += room - 1 or 1
+                        break                                     # one step per read: a repeated Enter cannot skip a page
+                    top += {"down": 1, "ch:j": 1, "up": -1, "ch:k": -1, "right": room - 1 or 1, "tabnext": room - 1 or 1,
+                            "left": 1 - room, "tabprev": 1 - room, "home": -len(lines), "end": len(lines)}.get(e, 0)
+                    if e == "end":                                # the end of the text only after everything before it
+                        top = min(top, seen)
+    finally:
+        restore()
+
+
+def load_tabmenu():
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("herdr_tabmenu", os.path.join(HERE, "herdr-tabmenu"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("herdr_tabmenu", loader))
+    loader.exec_module(module)
+    return module
+
+
+def approve(entries):
+    """Writes the one-time ticket with the texts that were on the screen and starts it in a new window."""
+    if os.path.isdir(TICKETS):                                    # left by a window that never got to its command
+        for old in os.listdir(TICKETS):
+            os.unlink(os.path.join(TICKETS, old))
+    ticket = secrets.token_hex(16)
+    write_json(TICKETS, ticket + ".json", {"approved": time.time(), "entries": [{**e, "checksum": checksum(e)} for e in entries]})
+    pane = os.environ.get("HERDR_ACTIVE_PANE_ID") or os.environ.get("HERDR_PANE_ID")
+    info = herdr_window.herdr("pane", "current", "--pane", pane).get("pane") or {} if pane else {}
+    cwd = entries[0]["cwd"] if os.path.isdir(entries[0]["cwd"]) else os.path.expanduser("~")
+    command = "%s run %s" % (shlex.quote(os.path.join(HERE, "herdr-queue")), ticket)
+    if os.environ.get("XDG_DATA_HOME"):                            # the shell of the new window may not have it
+        command = "env %s %s" % (shlex.quote("XDG_DATA_HOME=" + os.environ["XDG_DATA_HOME"]), command)
+    if herdr_window.run_in_new_window(command, info.get("workspace_id"), cwd):
+        return True
+    os.unlink(os.path.join(TICKETS, ticket + ".json"))
+    return False
+
+
+def popup():
+    konzoleto_sciezki.dziennik("zdarzenie", "command-queue", "command-queue", "zdarzenie:command-queue")   # learning in the cheat sheet
+    found = [load(i) for i in ids()]
+    entries = [e for e in found if e]
+    damaged = TXT["damaged"] % (len(found) - len(entries), PENDING) if len(found) > len(entries) else ""
+    if not entries:
+        print("\n\n".join(filter(None, (TXT["empty"], damaged, TXT["empty_how"] % os.path.dirname(konzoleto_sciezki.REPO_HERDR)))) + "\n")
+        try:
+            input(TXT["close"])
+        except (EOFError, KeyboardInterrupt):
+            pass
+        return 0
+    if damaged:
+        konzoleto_sciezki.say(damaged)
+    chosen = pick(entries)
+    if not chosen:
+        return 0
+    answer = review(chosen)
+    if answer is None:
+        return 0
+    if answer is False:
+        for entry in chosen:
+            finish(entry, "removed")
+        konzoleto_sciezki.say(TXT["removed"] % len(chosen), 1)
+        return 0
+    if not approve(chosen):
+        konzoleto_sciezki.say(TXT["no_window"])
+        return 1
+    return 0
+
+
+# --- the window that runs what was approved -----------------------------------------------------------------------------------
+
+def take_ticket(ticket):
+    """The approved entries; the ticket is gone after the first look."""
+    path = os.path.join(TICKETS, ticket + ".json")
+    if not re.fullmatch(r"[0-9a-f]{32}", ticket):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        os.unlink(path)
+    except (OSError, ValueError):
+        return None
+    return data["entries"] if 0 <= time.time() - data["approved"] <= TICKET_LIFE else None
+
+
+def run(ticket):
+    entries = take_ticket(ticket)
+    if not entries:
+        print(TXT["no_ticket"])
+        return 1
+    signal.signal(signal.SIGINT, lambda *_: None)                 # Ctrl+C stops the command, not this summary (exec resets a handler)
+    for n, entry in enumerate(entries):
+        code = run_one(entry)
+        if code:
+            if n + 1 < len(entries):
+                print(TXT["rest"] % (len(entries) - n - 1))
+            return code
+    return 0
+
+
+def run_one(entry):
+    print("\n\x1b[1m━━ %s\x1b[0m\n\x1b[2m%s\x1b[0m" % (entry["title"], TXT["directory"] % entry["cwd"]), flush=True)
+    waiting = load(entry["id"])
+    if not waiting or checksum(waiting) != entry["checksum"] or checksum(entry) != entry["checksum"]:
+        print(TXT["changed"] % entry["title"])
+        return 1
+    if not os.path.isdir(entry["cwd"]):
+        print(TXT["no_directory"] % entry["cwd"])
+        return 1
+    start = time.monotonic()
+    code = subprocess.run(["bash", "-c", entry["text"], "herdr-queue"], cwd=entry["cwd"]).returncode
+    code = 128 - code if code < 0 else code
+    seconds = "%.1f" % (time.monotonic() - start)
+    if code:
+        print("\n" + TXT["failed"] % (code, seconds))
+        return code
+    finish(entry, "done")
+    print("\n" + TXT["ok"] % seconds)
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        return popup()
+    try:
+        if args[0] == "add":
+            return add(args[1:])
+        if args == ["list"]:
+            return list_entries()
+        if len(args) == 2 and args[0] in ("show", "rm", "run"):
+            return {"show": show, "rm": remove, "run": run}[args[0]](args[1])
+    except Refused as e:
+        print("herdr-queue: %s" % e, file=sys.stderr)
+        return 2
+    print(__doc__)
+    return 0 if args[0] in ("-h", "--help") else 2
+
+
+if __name__ == "__main__":
+    konzoleto_sciezki.popup(main)

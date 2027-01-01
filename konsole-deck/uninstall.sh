@@ -63,7 +63,8 @@ if [ "$STEAM" = 1 ] && [ -d "$ZGODA_STEAM" ]; then
   fi
 fi
 # stan układu pada (zastosowany, czeka, zamiar skrótu, znacznik frapo, odcisk łatek), przygotowane pliki układu i zgoda
-rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/steamdeck/konsole-deck-uklad" "$HOME/.config/konsole-deck/steam-input"
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/steamdeck/konsole-deck-uklad" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/steamdeck/first-run" "$HOME/.config/konsole-deck/steam-input"
 rmdir "$HOME/.config/konsole-deck" 2>/dev/null || true
 rm -f "$ZGODA_PLIK"
 theme_sunilo_remove

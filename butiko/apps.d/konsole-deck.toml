@@ -7,6 +7,7 @@
 # `id` zostaje `konsole-deck` (pod nim leży stan Butiko); do 0.3.3 pozycja i skrót w Steamie nazywały się „Konsole”.
 # `launch` uruchamia skrót Steama „konzoleto”; gdy go nie ma, próbuje skrótu o dawnej nazwie („konsoleto”, „Konsole”) (przed restartem
 # Steama, który zmienia nazwę, albo gdy skrót dodano ręcznie), a na końcu sam program.
+# First it asks wspolne/first_run.sh: while the questions of the first installation are waiting, that opens them instead.
 # `uninstall` opens the uninstaller of konzoleto (Butiko: A in the technical details, Desktop Mode only). Only this entry has
 # it, because it removes all of konzoleto: Menuo, Salto and Rado too.
 [[app]]
@@ -14,8 +15,8 @@ id = "konsole-deck"
 name = "konzoleto"
 blurb = "Terminal"
 blurb_en = "Terminal"
-desc = "Terminal na pełnym ekranie, do poleceń i napraw na Decku: bez pasków, z dużą czcionką i kolorami Tokyo Night, z układem przycisków pada. Instalacja zamyka otwarte okna Konsole. Po pierwszej instalacji uruchom w trybie pulpitu w Konsole: bash ~/src/konzoleto/install.sh deck i odpowiedz na pytania. Bez tego układ przycisków pada, skrót w Steamie i czcionka czekają. Następne aktualizacje robisz już tym przyciskiem."
-desc_en = "A full-screen terminal for commands and repairs on the Deck: no bars, large type, the Tokyo Night colours and a gamepad layout. Installing closes open Konsole windows. After the first installation, run this in Konsole in Desktop Mode: bash ~/src/konzoleto/install.sh deck and answer the questions. Until then the gamepad layout, the Steam shortcut and the font are left waiting. Later updates need only this button."
+desc = "Terminal dla agentów AI na Decku, obsługiwany padem i głosem. Pełny ekran bez pasków, duża czcionka, kolory Tokyo Night i układ przycisków pada. Instalacja zamyka otwarte okna Konsole. Potem zostaje kilka pytań, m.in. o układ pada, skrót w Steamie i czcionkę: w trybie pulpitu otworzą się same, w trybie gry po naciśnięciu „Uruchom”. Następne aktualizacje robisz tym przyciskiem."
+desc_en = "A terminal for AI agents on the Deck, controlled with the pad and by voice. Full screen without bars, large type, the Tokyo Night colours and a gamepad layout. Installing closes open Konsole windows. Then a few questions are left, among them the gamepad layout, the Steam shortcut and the font: in Desktop Mode they open by themselves, in Game Mode when you press Open. Later updates need only this button."
 color = "#bb9af7"
 kind = "cudze"
 source = "git"
@@ -26,6 +27,6 @@ path = "~/src/konzoleto"
 paths = ["konsole-deck", "wspolne", "butiko", "art", ":(exclude)konsole-deck/steam-input/proba"]
 install = "@butiko/nakladka.sh"
 uninstall = "KONZOLETO_LANG=$BUTIKO_LANG bash ~/src/konzoleto/wspolne/uninstaller.sh --menu"
-launch = "bash ~/.config/butiko/recipes/uruchom.sh konzoleto bash ~/.config/butiko/recipes/uruchom.sh konsoleto bash ~/.config/butiko/recipes/uruchom.sh Konsole konsole --fullscreen"
+launch = "bash ~/src/konzoleto/wspolne/first_run.sh open || bash ~/.config/butiko/recipes/uruchom.sh konzoleto bash ~/.config/butiko/recipes/uruchom.sh konsoleto bash ~/.config/butiko/recipes/uruchom.sh Konsole konsole --fullscreen"
 cover = "art/grid_p.png"
 icon = "art/icon.png"

@@ -129,6 +129,7 @@ menu	nawigacja	Backlog tasks	herdr:tasks
 menu	deck	Link on the Deck	herdr:open_link
 menu	deck	Open on the Deck (PDF, EPUB)	herdr:open_deck
 menu	deck	Copy a command	herdr:copy_cmd
+menu	deck	Commands to run	herdr:queue
 menu	deck	Paste	herdr:paste
 menu	deck	-
 menu	deck	Smaller font	herdr:font_smaller

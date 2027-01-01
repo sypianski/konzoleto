@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # herdr-urzadzenie — dopasowuje układ wierszy sidebara spaces do urządzenia, z którego łączysz się z VPS.
-# Użycie: herdr-urzadzenie [mac|deck]   (bez argumentu urządzenie jest wykrywane)
+# Użycie: herdr-urzadzenie [mac|deck]   (bez argumentu urządzenie jest wykrywane; --detect tylko je wypisuje)
 #
 # Wykrywanie: 1) zmienna LC_URZADZENIE wysłana przez ssh klienta (SetEnv w ~/.ssh/config; sshd ma
 # AcceptEnv LC_*), 2) zapas: adres źródłowy z SSH_CONNECTION, rozpoznawany po tabeli urzadzenia.tsv (adres<TAB>nazwa; przykład:
@@ -59,6 +59,12 @@ wykryj_klienta() {
   done
   printf '%s' "$wynik"
 }
+
+# --detect: only prints the device of the client typed in last, as it is now (the state file lags behind by the timer's period)
+if [ "${1:-}" = "--detect" ]; then
+  dev=$(wykryj_klienta); [ -n "$dev" ] || exit 1
+  printf '%s\n' "${dev%%:*}"; exit 0
+fi
 
 if [ "${1:-}" = "--auto" ]; then
   dev=$(wykryj_klienta)

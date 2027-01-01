@@ -61,6 +61,22 @@ Codex, Antigravity, Gemini CLI, Kimi Code, OpenCode), each with a new conversati
 last one and choosing from a list. The agent starts in the current pane when an idle shell stands there, otherwise in a new window of
 the project.
 
+**Command queue.** A command that needs you (the `sudo` password, a login) is put aside by the agent with
+`herdr-queue add "title" file.sh` (or `-` and the text on stdin). You open the queue with **R1 + L3**, or "Commands to run" in the menu under B,
+read the whole text and approve it with A, which works only once you have reached the end. The command starts in a new window with a real terminal,
+in the directory from which it was added; X removes it from the queue. Several marked ones run one after another and stop at the first error, and a
+failed one stays in the queue. Exactly the approved text runs; a text with invisible characters, or ones that change the direction of writing, is
+refused when it is added. The queue is not a sandbox: an approved command has your permissions, and an agent that you allow to run commands can do so
+without the queue. Data: `~/.local/share/konzoleto/queue/`.
+
+Claude Code knows the queue through the skill `queue` (see "Skills" below). For another agent put this into `AGENTS.md`:
+
+```markdown
+When a command needs me in person (sudo, a password, a login), do not ask me to paste it. Queue it:
+`~/.local/bin/herdr-queue add "<what it does and what it costs, one sentence>" - <<'EOF'` … `EOF`.
+It runs only after I approve it, so do not say it is done. No secrets in the text.
+```
+
 ## Repo layout
 
 | Directory | Where it runs | What it contains |
@@ -71,7 +87,7 @@ the project.
 | `wspolne/` | Deck / host | `tryb.sh` (`install.sh tryb`, `herdr-lokalnie`, `polacz`: where herdr comes from; `blok_ssh.py` = the block in `~/.ssh/config`), `kopia.sh` (installation with backup, and uninstallation), `zaleznosci.sh` (dependency check), `doctor.sh` (`install.sh doctor`: diagnostics and a report for issues), `vdf.py` and `steaminput.py` (building blocks of the Steam Input layouts) |
 | `daemons/` | Deck | the pad daemons that read the controller from hidraw: `salto` (L4/R4 = switching apps) and `rado` (R2 + left stick = mouse wheel, a tap of R2 = jump to the agent); the program, user service, installer and tests of each. Description and settings: [`daemons/README.en.md`](daemons/README.en.md) |
 | `butiko/` | Deck | `apps.d/` entries (konzoleto, Menuo, Salto, Rado) and the recipe for the Butiko store (`nakladka.sh`, `wpisy.sh`) |
-| `skills/` | machine running the agents | optional skills for Claude Code: `delegate`, `decide`, `orchestrate` (see "Skills" below) |
+| `skills/` | machine running the agents | optional skills for Claude Code: `delegate`, `decide`, `orchestrate`, `queue` (see "Skills" below) |
 | `art/` | — | konzoleto covers and icon: the "konzoleto" entry in Butiko and the artwork of the "konzoleto" shortcut in the Steam library |
 | `.github/ISSUE_TEMPLATE/` | GitHub | bilingual issue forms (a bug with a `doctor` report, a suggestion) |
 | `tests/` | — | regression tests (see below) |
@@ -115,6 +131,10 @@ Butiko is the app store on the Deck. It has four entries: **konzoleto** (Konsole
 (tmux with the clipboard), and **Salto** and **Rado** (the pad daemons from `daemons/`, each on its own). "Install" clones the repo to `~/src/konzoleto` and runs the recipe `butiko/nakladka.sh`; when
 there is a new version, Butiko shows "Update" and does the rest by itself. You copy nothing by hand and run nothing from
 another machine.
+
+Butiko has no terminal, so after the first installation the questions (pad layout, Steam shortcut, font, herdr, dictation) open in a Konsole
+window (`wspolne/first_run.sh`): in Desktop Mode by themselves, once, right after installing, and otherwise when you press "Open" at
+konzoleto, until you have answered them. "n" at the start means "not now and do not ask again"; the consents to changes in Steam default to "no".
 
 - **How Butiko learns about the entries.** The Butiko manifest (`apps.toml` in the `butiko` repository, from the release after 0.7.0) points
   at konzoleto. Older releases point at the `steamdeck` repo, where `konsole-deck/install.sh` and `menuo-deck/install.sh`
@@ -364,13 +384,15 @@ popup shows what each button sends). In the list these are the sets with `+X` an
 - After adding, renaming or removing a script or a binding, run `bash install.sh host` again.
   `bash install.sh host --uninstall` removes the links and both blocks; it never deletes the overlay's files.
 
-**Skills.** `install.sh host` asks once (default "no") whether to add three skills for Claude Code to `~/.claude/skills`;
+**Skills.** `install.sh host` asks once (default "no") whether to add four skills for Claude Code to `~/.claude/skills`;
 `bash install.sh skills` installs them later:
 
 - `delegate` hands a task to a new session: the agent writes the task file, the script opens a herdr tab and starts the session,
 - `decide` walks you through open decisions one at a time, each with a short brief and a recommendation,
 - `orchestrate` works through a [Backlog.md](https://github.com/MrLesk/Backlog.md) task list: it hands the tasks to sub-agents and
-  checks the results (needs the `backlog` program).
+  checks the results (needs the `backlog` program),
+- `queue` puts a command that needs you into the queue (see "Command queue" above). Installed the skills before there was a queue?
+  Run `bash install.sh skills` again to get it.
 
 A skill installed from here gets an item in the default menu under B and a field in a wheel (`herdr/skills-menu.tsv`); to a list of your own
 (`~/.config/konzoleto/menu.tsv`) you add it yourself. Do you already have a skill of your own with such a name? It stays as it is

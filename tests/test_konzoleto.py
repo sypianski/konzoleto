@@ -314,7 +314,7 @@ class Skladnia(unittest.TestCase):
                   "wspolne/zaleznosci.sh", "wspolne/zgoda.sh", "wspolne/doctor.sh", "wspolne/kopia.sh", "wspolne/tryb.sh",
                   "wspolne/czcionka.sh", "wspolne/theme.sh", "wspolne/summary.sh", "menuo-deck/start.sh", "wspolne/daemon.sh",
                   "daemons/salto/install.sh", "daemons/salto/uninstall.sh", "daemons/rado/install.sh", "daemons/rado/uninstall.sh",
-                  "wspolne/uninstaller.sh", "wspolne/uninstall_entry.sh"):
+                  "wspolne/uninstaller.sh", "wspolne/uninstall_entry.sh", "wspolne/first_run.sh"):
             r = subprocess.run(["bash", "-n", os.path.join(ROOT, f)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, f"{f}: {r.stderr}")
 
@@ -703,14 +703,14 @@ class Butiko(unittest.TestCase):
             for krok in ("== 1/3", "== 2/3", "== 3/3", "Przenoszę też menuo-deck"):
                 self.assertIn(krok, out)
             # no consent has been answered: the log ends with what to do; after an answer (also "no") it does not
-            self.assertIn("install.sh deck", out.strip().split("\n")[-1])
+            self.assertIn("„Uruchom”", out.strip().split("\n")[-1])
             answered = os.path.join(d.home, ".config", "konzoleto", "zgoda-steam")
             os.makedirs(os.path.dirname(answered), exist_ok=True)
             with open(answered, "w") as f:
                 f.write("debug=nie\nlatki=nie\nrestart=nie\n")
             again = d.run(["bash", os.path.join(ROOT, "butiko", "nakladka.sh")], BUTIKO_APP_ID="konsole-deck",
                           BUTIKO_APP_DIR=ROOT, timeout=60).stdout
-            self.assertNotIn("Pierwsza instalacja", again)
+            self.assertNotIn("Została jedna rzecz", again)
             head = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
             with open(os.path.join(zn, "menuo-deck.commit")) as f:
                 self.assertEqual(f.read().strip(), head)
@@ -843,6 +843,7 @@ class Sciagawka(unittest.TestCase):
                 if tok.startswith("zdarzenie/"):
                     nazwa = tok.split("/", 1)[1]
                     pisze = ("zdarzenie %s " % nazwa in skrypty or '_dziennik("%s")' % nazwa in skrypty
+                             or 'dziennik("zdarzenie", "%s"' % nazwa in skrypty
                              or nazwa in akcje_menu)        # herdr-menu akcja NAZWA (f2 f3 f4 f12) pisze „zdarzenie NAZWA”
                     self.assertTrue(pisze, "%s: licznik %s — żaden skrypt herdr/bin nie pisze tego zdarzenia" % (przycisk, tok))
                 elif tok not in ("-", "@menu-b"):
@@ -2510,7 +2511,8 @@ class JezykKomunikatow(unittest.TestCase):
              "konsole-deck/install.sh", "konsole-deck/uninstall.sh", "konsole-deck/steam-input/uklad.sh",
              "menuo-deck/install.sh", "menuo-deck/uninstall.sh", "wspolne/kopia.sh", "wspolne/zaleznosci.sh",
              "wspolne/doctor.sh", "wspolne/zgoda.sh", "wspolne/tryb.sh", "wspolne/czcionka.sh", "wspolne/theme.sh",
-             "wspolne/summary.sh", "menuo-deck/start.sh", "wspolne/daemon.sh", "wspolne/uninstaller.sh")
+             "wspolne/summary.sh", "menuo-deck/start.sh", "wspolne/daemon.sh", "wspolne/uninstaller.sh",
+             "wspolne/first_run.sh")
 
     def jezyk(self, **extra):
         r = self.lib('echo "$KONZOLETO_JEZYK"', **extra)

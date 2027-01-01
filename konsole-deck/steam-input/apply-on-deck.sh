@@ -39,8 +39,33 @@ przywroc_steama() {
     echo "Steam nie wrócił sam — przywracam sesję Gaming Mode"; steamos-session-select gamescope
 }
 
+# Game Mode starts Steam again a fraction of a second after it exits (gamescope-session.target upholds steam-launcher.service),
+# and apply_neptune.py refuses to write next to a running Steam. A runtime drop-in makes that start wait until the files are
+# written. systemd itself ends the wait after $HOLD s, so a script that dies here cannot leave the Deck without Steam.
+UNIT=${KONZOLETO_STEAM_UNIT:-steam-launcher.service}
+HOLD=${KONZOLETO_STEAM_HOLD:-40}
+RUN=${XDG_RUNTIME_DIR:-}
+HOLD_FILE="$RUN/konzoleto-steam-hold"
+DROP_IN="$RUN/systemd/user/$UNIT.d/konzoleto-hold.conf"
+hold_steam() {
+    [ "$DESKTOP" = 0 ] && [ -n "$RUN" ] && systemctl --user cat "$UNIT" >/dev/null 2>&1 || return 0
+    trap release_steam EXIT
+    mkdir -p "${DROP_IN%/*}" && touch "$HOLD_FILE" && printf '%s\n' '[Service]' \
+        "ExecStartPre=-/bin/bash -c 'for ((i = 0; i < $((HOLD * 10)); i++)); do [ -e \"%t/konzoleto-steam-hold\" ] || exit 0; sleep 0.1; done'" \
+        > "$DROP_IN" && systemctl --user daemon-reload && return 0
+    echo "Steam cannot be held back: it may come back before the files are written"
+}
+release_steam() {
+    [ -n "$RUN" ] || return 0
+    rm -f "$HOLD_FILE"
+    [ -f "$DROP_IN" ] || return 0
+    rm -f "$DROP_IN"; rmdir "${DROP_IN%/*}" 2>/dev/null
+    systemctl --user daemon-reload
+}
+
 PID=$(pgrep -x steam | head -1)
 if [ -n "$PID" ]; then
+    hold_steam
     echo "wyłączam Steama ($PID)"
     setsid steam -shutdown </dev/null >/dev/null 2>&1 &
     # Steam potrafi zamknąć interfejs („Shutdown” w dzienniku) i wisieć dalej (25 XI 2026: ponad minutę, czarny ekran,
@@ -52,8 +77,9 @@ if [ -n "$PID" ]; then
         czekaj_na_wyjscie "$PID" 100 || { kill -KILL "$PID" 2>/dev/null; czekaj_na_wyjscie "$PID" 50; }
     fi
     if kill -0 "$PID" 2>/dev/null; then
-        echo "Steam ($PID) się nie wyłączył nawet po KILL — przerywam bez zmian"; przywroc_steama; exit 1
+        echo "Steam ($PID) się nie wyłączył nawet po KILL — przerywam bez zmian"; release_steam; przywroc_steama; exit 1
     fi
+    export KONZOLETO_STEAM_CLOSED=1   # apply_neptune.py: a Steam that has only just come back has not read the files yet
 fi
 
 # Skrót non-Steam „Herdr" (herdr-app): przed układami, bo apply_neptune.py przypisuje układ tylko istniejącym skrótom.
@@ -108,6 +134,8 @@ fi
 if [ -f "$SRC/apply_neptune.py" ] && python3 -B "$SRC/apply_neptune.py" zgoda latki; then
     find "$STEAM/config/htmlcache/Default/Code Cache/js" -maxdepth 1 -type f -delete && echo "Code Cache CEF wyczyszczony"
 fi
+
+release_steam   # the files of Steam are written
 
 # Pasek menu Konsole: zapisany stan (Enabled) wygrywa z --fullscreen i pokazuje File/Edit/… z fokusem po F10. Konsole zapisuje go
 # przy wyjściu, więc czekamy aż zniknie (restart Steama ją ubija) i dopiero wtedy wpisujemy Disabled (jak install.sh w ../).

@@ -230,6 +230,58 @@ class PermissionWhileWaiting(unittest.TestCase):
             self.assertEqual(self.uk("stan").stdout.strip(), "czeka")
 
 
+class SteamComesBackAtOnce(tk.WylaczanieSteama):
+    """Game Mode starts Steam again a fraction of a second after it exits; the layout has to be written all the same."""
+    test_zawieszony_steam_jest_dokanczany = None
+
+    def setUp(self):
+        super().setUp()
+        self.runtime = os.path.join(self._tmp.name, "run")
+        self.drop_in = os.path.join(self.runtime, "systemd", "user", "steam-launcher.service.d", "konzoleto-hold.conf")
+        self.d.domyslne.update(XDG_RUNTIME_DIR=self.runtime)
+        os.makedirs(self.runtime)
+        account = Path(self.d.home, ".local/share/Steam/steamapps/common/Steam Controller Configs/123/config")
+        account.mkdir(parents=True)
+        self.layout = account / "konzoleto" / "controller_neptune.vdf"
+        shortcuts = Path(self.d.home, ".local/share/Steam/userdata/123/config/shortcuts.vdf")
+        subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import vdf; "
+                        "open(sys.argv[2], 'wb').write(vdf.bdumps([[0, 'shortcuts', []]]))",
+                        os.path.join(tk.ROOT, "wspolne"), str(shortcuts)], check=True)
+        open(os.path.join(self.d.atrapy, "zamyka"), "w").close()
+        self.steam(ignoruje_term=False)
+
+    def test_the_start_of_steam_is_held_back_until_the_files_are_written(self):
+        self.d.atrapa("systemctl", f'echo "systemctl $* hold=$([ -e "{self.runtime}/konzoleto-steam-hold" ] && echo yes || echo no) '
+                                   f'layout=$([ -e "{self.layout}" ] && echo yes || echo no)" >> "$ATRAPY_LOG"; '
+                                   f'cp "{self.drop_in}" "$ATRAPY/drop-in" 2>/dev/null; exit 0')
+        kod, log = self.zastosuj()
+        self.assertEqual(kod, 0, log)
+        reloads = [line for line in self.d.wywolania().splitlines() if "daemon-reload" in line]
+        self.assertEqual(len(reloads), 2, reloads)
+        self.assertIn("hold=yes layout=no", reloads[0])
+        self.assertIn("hold=no layout=yes", reloads[1])
+        self.assertIn("ExecStartPre=-/bin/bash -c", Path(self.d.atrapy, "drop-in").read_text())
+        self.assertEqual([p for p in Path(self.runtime).rglob("*") if p.is_file()], [])
+
+    def back_after(self, age):
+        """Without steam-launcher.service: Steam is back at once and is `age` seconds old."""
+        self.d.atrapa("systemctl", "exit 1")
+        self.d.atrapa("ps", f"echo {age}")
+        self.d.atrapa("steam", 'old=$(cat "$ATRAPY/steam.pid"); ' 'python3 -c "import time; time.sleep(60)" >/dev/null 2>&1 & '
+                               'echo $! > "$ATRAPY/steam.pid"; kill "$old"')
+        return self.zastosuj()
+
+    def test_a_steam_that_has_only_just_started_does_not_stop_the_layout(self):
+        kod, log = self.back_after(1)
+        self.assertEqual(kod, 0, log)
+        self.assertTrue(self.layout.exists())
+
+    def test_a_steam_that_has_read_its_files_does(self):
+        kod, log = self.back_after(30)
+        self.assertEqual(kod, 3, log)
+        self.assertFalse(self.layout.exists())
+
+
 class DesktopMode(tk.WylaczanieSteama):
     """Without gamescope the session is somebody's desktop, whatever its name, and must not be replaced by Game Mode."""
     GAMESCOPE = False
